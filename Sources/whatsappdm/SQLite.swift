@@ -57,6 +57,19 @@ final class SQLiteDB {
         st.bindAll(bind)
         while try st.step() { row(st) }
     }
+
+    /// Devuelve todas las filas como diccionarios columna->valor (para serializar a JSON).
+    func rows(_ sql: String, bind: [SQLiteValue] = []) throws -> [[String: Any]] {
+        var out: [[String: Any]] = []
+        try query(sql, bind: bind) { st in
+            var dict: [String: Any] = [:]
+            for i in 0..<st.columnCount {
+                dict[st.columnName(i)] = st.value(i)
+            }
+            out.append(dict)
+        }
+        return out
+    }
 }
 
 /// Valores bindables.
@@ -98,6 +111,19 @@ final class Statement {
     func text(_ col: Int32) -> String? {
         guard let c = sqlite3_column_text(stmt, col) else { return nil }
         return String(cString: c)
+    }
+
+    var columnCount: Int32 { sqlite3_column_count(stmt) }
+    func columnName(_ col: Int32) -> String { String(cString: sqlite3_column_name(stmt, col)) }
+
+    /// Valor de la columna según su tipo dinámico (para armar diccionarios JSON).
+    func value(_ col: Int32) -> Any {
+        switch sqlite3_column_type(stmt, col) {
+        case SQLITE_INTEGER: return int(col)
+        case SQLITE_FLOAT: return double(col)
+        case SQLITE_NULL: return NSNull()
+        default: return text(col) ?? NSNull()
+        }
     }
 
     func finalize() { sqlite3_finalize(stmt) }

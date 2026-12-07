@@ -11,6 +11,7 @@ func usage() {
       whatsappdm scan              Procesa un lote incremental y termina
       whatsappdm extract [--limit N]  Corre el extractor LLM sobre candidatos pendientes
       whatsappdm run               Modo servicio (sondeo continuo)
+      whatsappdm mcp               Servidor MCP (JSON-RPC por stdio) sobre la base propia
       whatsappdm version           Versión
 
     Variables de entorno:
@@ -59,6 +60,9 @@ do {
 
     case "run":
         try Service().runLoop()
+
+    case "mcp":
+        try MCPServer().run()
 
     case "version", "--version", "-v":
         print(version)

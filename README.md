@@ -44,6 +44,20 @@ WHATSAPPDM_PROVIDER=anthropic ANTHROPIC_API_KEY=... WHATSAPPDM_MODEL=claude-haik
 ```
 `WHATSAPPDM_MIN_CONFIDENCE` (default 0.6) descarta eventos dudosos.
 
+### Servidor MCP (fase 2)
+`whatsappdm mcp` expone la base propia como servidor MCP (JSON-RPC 2.0 sobre stdio),
+en Swift puro sin dependencias — sigue siendo el mismo binario único. Solo lee la base
+propia, nunca el origen de WhatsApp. Tools: `buscar_mensajes`, `listar_eventos`, `estado`.
+
+Para registrarlo en un cliente MCP (config JSON tipo gestor-dm):
+```json
+{
+  "command": "/ruta/al/whatsappdm",
+  "args": ["mcp"],
+  "env": { "WHATSAPPDM_DATA": "/ruta/a/whatsappdm.sqlite" }
+}
+```
+
 ### Lista blanca
 Solo se procesan los chats configurados. Copiá el ejemplo y editalo:
 ```
@@ -68,6 +82,6 @@ WHATSAPPDM_WHITELIST="$PWD/whitelist.json" \
 - [x] OCR de imágenes con Vision (on-demand).
 - [x] Lista blanca por config.
 - [x] Extractor de eventos con LLM (etapa 2) — Ollama local (default) o Claude; probado en vivo contra Ollama.
+- [x] Servidor MCP (fase 2) — JSON-RPC stdio, sin deps; probado en vivo.
 - [ ] FSEvents sobre el -wal (hoy solo sondeo).
-- [ ] Servidor MCP (fase 2).
 - [ ] launchd para correr como servicio de usuario.

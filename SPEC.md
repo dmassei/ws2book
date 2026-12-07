@@ -63,6 +63,9 @@ agente (para pasar eventos a la agenda). Nunca envía mensajes ni modifica Whats
 - Medios: **solo imágenes** (flyers con fechas). OCR **local on-demand con Vision**, solo
   sobre imágenes de chats candidatos. Audios se ignoran.
 - Chats: **lista blanca** (config/whitelist.json, gitignored). Explorar con `whatsappdm chats`.
+- MCP (fase 2): servidor **standalone** dentro del mismo binario — JSON-RPC 2.0 sobre stdio
+  en Swift puro, SIN el swift-sdk oficial ni dependencias SwiftPM. Subcomando `whatsappdm mcp`;
+  tools: buscar_mensajes, listar_eventos, estado. Probado en vivo el 2026-12-07.
 
 ### Tipos verificados (2026-12-07, contra la copia local)
 - ZMESSAGETYPE: 0=texto, 1=imagen(.jpg), 2=video, 3=audio(.opus), 8=documento, 15=sticker.

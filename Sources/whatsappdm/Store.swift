@@ -143,6 +143,52 @@ final class Store {
         try st.step()
     }
 
+    // MARK: - Consultas (para el servidor MCP) — siempre sobre la base propia
+
+    /// Busca en el texto guardado (texto del mensaje u OCR). Case-insensitive.
+    func searchMessages(query: String, limit: Int) throws -> [[String: Any]] {
+        let like = "%\(query)%"
+        return try db.rows("""
+        SELECT date, chat, is_group, sender, is_mine,
+               COALESCE(NULLIF(text,''), ocr_text) AS texto
+        FROM messages
+        WHERE text LIKE ? COLLATE NOCASE OR ocr_text LIKE ? COLLATE NOCASE
+        ORDER BY date DESC
+        LIMIT ?;
+        """, bind: [.text(like), .text(like), .int(Int64(limit))])
+    }
+
+    /// Lista eventos extraídos, opcionalmente desde una fecha ISO (por starts_at).
+    func listEvents(since: String?, limit: Int) throws -> [[String: Any]] {
+        var sql = """
+        SELECT e.id, m.chat, m.is_group, m.date AS fecha_mensaje,
+               e.title, e.starts_at, e.ends_at, e.location, e.confidence,
+               COALESCE(NULLIF(m.text,''), m.ocr_text) AS texto
+        FROM events e
+        JOIN messages m ON e.message_id = m.id
+        """
+        var binds: [SQLiteValue] = []
+        if let since {
+            sql += "\nWHERE e.starts_at >= ?"
+            binds.append(.text(since))
+        }
+        sql += "\nORDER BY e.starts_at ASC\nLIMIT ?;"
+        binds.append(.int(Int64(limit)))
+        return try db.rows(sql, bind: binds)
+    }
+
+    /// Resumen de estado de la base propia.
+    func stats() throws -> [String: Any] {
+        var r: [String: Any] = [:]
+        try db.query("SELECT (SELECT COUNT(*) FROM messages), (SELECT COUNT(*) FROM events), (SELECT COUNT(*) FROM messages WHERE extracted=0);") { st in
+            r["mensajes"] = st.int(0)
+            r["eventos"] = st.int(1)
+            r["pendientes_extraccion"] = st.int(2)
+        }
+        r["cursor"] = (try? cursor()) ?? 0
+        return r
+    }
+
     func insertEvent(messageID: Int64, _ e: ExtractedEvent) throws {
         let st = try db.prepare("""
         INSERT INTO events(message_id, title, starts_at, ends_at, location, confidence, source)

@@ -22,7 +22,7 @@ struct Whitelist: Codable {
     static var saveURL: URL {
         if let existing = Paths.whitelist { return existing }
         let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/whatsappdm", isDirectory: true)
+            .appendingPathComponent(".config/ws2book", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("whitelist.json")
     }

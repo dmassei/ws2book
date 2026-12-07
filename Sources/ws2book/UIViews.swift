@@ -493,7 +493,7 @@ private struct EmptyEventsView: View {
             Image(systemName: "calendar.badge.exclamationmark")
                 .font(.largeTitle).foregroundStyle(.secondary)
             Text("No hay eventos próximos").font(.headline)
-            Text("Activá 'Pasados' para ver el historial, o corré whatsappdm extract.")
+            Text("Activá 'Pasados' para ver el historial, o corré ws2book extract.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding()

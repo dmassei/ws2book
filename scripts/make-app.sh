@@ -1,12 +1,12 @@
 #!/bin/bash
-# Empaqueta el binario como WhatsappDM.app (necesario para el permiso de Calendario
-# vía EventKit). Uso: scripts/make-app.sh  ->  ./WhatsappDM.app
+# Empaqueta el binario como ws2book.app (necesario para el permiso de Calendario
+# vía EventKit). Uso: scripts/make-app.sh  ->  ./ws2book.app
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP="WhatsappDM.app"
-BIN_NAME="whatsappdm"
-BUNDLE_ID="com.dmassei.whatsappdm"
+APP="ws2book.app"
+BIN_NAME="ws2book"
+BUNDLE_ID="com.dmassei.ws2book"
 
 echo "› build release"
 swift build -c release
@@ -22,8 +22,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>WhatsappDM</string>
-    <key>CFBundleDisplayName</key><string>WhatsappDM</string>
+    <key>CFBundleName</key><string>ws2book</string>
+    <key>CFBundleDisplayName</key><string>ws2book</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
     <key>CFBundleExecutable</key><string>$BIN_NAME</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -31,9 +31,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSCalendarsUsageDescription</key>
-    <string>WhatsappDM agrega al Calendario los eventos que aprobás.</string>
+    <string>ws2book agrega al Calendario los eventos que aprobás.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>WhatsappDM agrega al Calendario los eventos que aprobás.</string>
+    <string>ws2book agrega al Calendario los eventos que aprobás.</string>
 </dict>
 </plist>
 PLIST

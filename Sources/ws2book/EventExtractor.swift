@@ -61,7 +61,7 @@ struct LLMEventExtractor: EventExtractor {
         do {
             raw = try client.complete(system: system, user: userMsg)
         } catch {
-            FileHandle.standardError.write(Data("[whatsappdm] extractor error: \(error)\n".utf8))
+            FileHandle.standardError.write(Data("[ws2book] extractor error: \(error)\n".utf8))
             return nil
         }
 

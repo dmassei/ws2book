@@ -8,7 +8,7 @@ final class FileWatcher: @unchecked Sendable {
     private var stream: FSEventStreamRef?
     private let paths: [String]
     private let latency: CFTimeInterval
-    private let queue = DispatchQueue(label: "whatsappdm.fswatcher")
+    private let queue = DispatchQueue(label: "ws2book.fswatcher")
     private let onChange: () -> Void
 
     // Debounce: coalesce ráfagas de eventos en una sola corrida.

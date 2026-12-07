@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "whatsappdm",
+    name: "ws2book",
     platforms: [.macOS(.v13)],
     targets: [
         .executableTarget(
-            name: "whatsappdm",
-            path: "Sources/whatsappdm"
+            name: "ws2book",
+            path: "Sources/ws2book"
             // Sin dependencias externas: usa SQLite3 y Vision del sistema.
             // Binario único, apto para launchd.
         )

@@ -51,12 +51,12 @@ final class Service {
     }
 
     /// Etapa 2: corre el extractor LLM sobre los candidatos pendientes.
-    /// Devuelve (procesados, eventos encontrados). Proveedor por WHATSAPPDM_PROVIDER
+    /// Devuelve (procesados, eventos encontrados). Proveedor por WS2BOOK_PROVIDER
     /// (ollama por defecto, local y gratis; anthropic requiere ANTHROPIC_API_KEY).
     @discardableResult
     func extractPending(limit: Int = 100) throws -> (processed: Int, events: Int) {
         let client = try LLMProvider.make()
-        let minConf = Double(ProcessInfo.processInfo.environment["WHATSAPPDM_MIN_CONFIDENCE"] ?? "") ?? 0.6
+        let minConf = Double(ProcessInfo.processInfo.environment["WS2BOOK_MIN_CONFIDENCE"] ?? "") ?? 0.6
         let extractor = LLMEventExtractor(client: client, minConfidence: minConf)
 
         let pending = try store.pendingForExtraction(limit: limit)
@@ -79,7 +79,7 @@ final class Service {
         let dir = Paths.sourceDB.deletingLastPathComponent().path
         log("servicio iniciado (watch \(dir), sondeo \(Int(interval))s)")
 
-        let scanQueue = DispatchQueue(label: "whatsappdm.scan")
+        let scanQueue = DispatchQueue(label: "ws2book.scan")
         let runScan: @Sendable () -> Void = { [self] in
             scanQueue.async {
                 do {
@@ -107,7 +107,7 @@ final class Service {
     }
 
     private func log(_ s: String) {
-        FileHandle.standardError.write(Data("[whatsappdm] \(s)\n".utf8))
+        FileHandle.standardError.write(Data("[ws2book] \(s)\n".utf8))
     }
 }
 

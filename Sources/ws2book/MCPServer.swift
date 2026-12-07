@@ -36,7 +36,7 @@ final class MCPServer {
             send(result: [
                 "protocolVersion": clientProto,
                 "capabilities": ["tools": [:]],
-                "serverInfo": ["name": "whatsappdm", "version": serverVersion],
+                "serverInfo": ["name": "ws2book", "version": serverVersion],
             ], id: id)
 
         case "notifications/initialized", "notifications/cancelled":
@@ -111,7 +111,7 @@ final class MCPServer {
     }
 
     private func log(_ s: String) {
-        FileHandle.standardError.write(Data("[whatsappdm mcp] \(s)\n".utf8))
+        FileHandle.standardError.write(Data("[ws2book mcp] \(s)\n".utf8))
     }
 }
 

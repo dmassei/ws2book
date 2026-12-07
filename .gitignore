@@ -14,7 +14,7 @@ config/whitelist.json
 *.o
 
 # App bundle generado
-/WhatsappDM.app/
+/ws2book.app/
 /dev.sqlite*
 /run.log
 /ui.log

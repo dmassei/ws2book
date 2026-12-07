@@ -4,26 +4,26 @@ let version = "0.1.0"
 
 func usage() {
     print("""
-    whatsappdm \(version) — lector solo-lectura de WhatsApp Desktop
+    ws2book \(version) — lector solo-lectura de WhatsApp Desktop
 
     Uso:
-      whatsappdm chats [--min N]   Lista chats (nombre, tipo, #mensajes) para la lista blanca
-      whatsappdm scan              Procesa un lote incremental y termina
-      whatsappdm extract [--limit N]  Corre el extractor LLM sobre candidatos pendientes
-      whatsappdm run               Modo servicio (sondeo continuo)
-      whatsappdm mcp               Servidor MCP (JSON-RPC por stdio) sobre la base propia
-      whatsappdm ui                Abre la interfaz gráfica (whitelist, eventos, calendario)
-      whatsappdm version           Versión
+      ws2book chats [--min N]   Lista chats (nombre, tipo, #mensajes) para la lista blanca
+      ws2book scan              Procesa un lote incremental y termina
+      ws2book extract [--limit N]  Corre el extractor LLM sobre candidatos pendientes
+      ws2book run               Modo servicio (sondeo continuo)
+      ws2book mcp               Servidor MCP (JSON-RPC por stdio) sobre la base propia
+      ws2book ui                Abre la interfaz gráfica (whitelist, eventos, calendario)
+      ws2book version           Versión
 
     Variables de entorno:
-      WHATSAPPDM_SOURCE     Ruta al ChatStorage de origen (default: Group Container real)
-      WHATSAPPDM_DATA       Ruta de la base propia (default: Application Support/WhatsappDM)
-      WHATSAPPDM_WHITELIST  Ruta del whitelist.json
-      WHATSAPPDM_PROVIDER   ollama (default, local y gratis) | anthropic
-      WHATSAPPDM_MODEL      Modelo. ollama: default qwen2.5:7b. anthropic: default claude-opus-5-5
-      WHATSAPPDM_OLLAMA_URL URL de Ollama (default http://localhost:11434)
-      ANTHROPIC_API_KEY     Clave de la API de Claude (solo si WHATSAPPDM_PROVIDER=anthropic)
-      WHATSAPPDM_MIN_CONFIDENCE  Umbral de confianza para quedarse el evento (default 0.6)
+      WS2BOOK_SOURCE     Ruta al ChatStorage de origen (default: Group Container real)
+      WS2BOOK_DATA       Ruta de la base propia (default: Application Support/ws2book)
+      WS2BOOK_WHITELIST  Ruta del whitelist.json
+      WS2BOOK_PROVIDER   ollama (default, local y gratis) | anthropic
+      WS2BOOK_MODEL      Modelo. ollama: default qwen2.5:7b. anthropic: default claude-opus-5-5
+      WS2BOOK_OLLAMA_URL URL de Ollama (default http://localhost:11434)
+      ANTHROPIC_API_KEY     Clave de la API de Claude (solo si WS2BOOK_PROVIDER=anthropic)
+      WS2BOOK_MIN_CONFIDENCE  Umbral de confianza para quedarse el evento (default 0.6)
     """)
 }
 

@@ -34,8 +34,8 @@ final class AnthropicClient: LLMClient {
         }
         self.apiKey = key
         // Modelo configurable. Default: claude-opus-5-5. Para extracción masiva
-        // conviene claude-haiku-5-5 (mucho más barato): WHATSAPPDM_MODEL=claude-haiku-5-5
-        self.model = ProcessInfo.processInfo.environment["WHATSAPPDM_MODEL"] ?? "claude-opus-5-5"
+        // conviene claude-haiku-5-5 (mucho más barato): WS2BOOK_MODEL=claude-haiku-5-5
+        self.model = ProcessInfo.processInfo.environment["WS2BOOK_MODEL"] ?? "claude-opus-5-5"
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 60
         self.session = URLSession(configuration: cfg)

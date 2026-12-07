@@ -6,10 +6,10 @@ protocol LLMClient {
 }
 
 /// Selección de proveedor por entorno.
-/// WHATSAPPDM_PROVIDER = "ollama" (default, local y gratis) | "anthropic"
+/// WS2BOOK_PROVIDER = "ollama" (default, local y gratis) | "anthropic"
 enum LLMProvider {
     static func make() throws -> LLMClient {
-        let provider = ProcessInfo.processInfo.environment["WHATSAPPDM_PROVIDER"]?.lowercased() ?? "ollama"
+        let provider = ProcessInfo.processInfo.environment["WS2BOOK_PROVIDER"]?.lowercased() ?? "ollama"
         switch provider {
         case "anthropic": return try AnthropicClient()
         default: return OllamaClient()

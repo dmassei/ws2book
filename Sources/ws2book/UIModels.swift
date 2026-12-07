@@ -161,9 +161,9 @@ final class EventsVM: ObservableObject {
     @Published var notice: String?
 
     /// Corte: por defecto "ahora" (solo próximos); con showPast, N días atrás
-    /// (WHATSAPPDM_PAST_DAYS, default 7).
+    /// (WS2BOOK_PAST_DAYS, default 7).
     private var sinceISO: String {
-        let days = Double(ProcessInfo.processInfo.environment["WHATSAPPDM_PAST_DAYS"] ?? "7") ?? 7
+        let days = Double(ProcessInfo.processInfo.environment["WS2BOOK_PAST_DAYS"] ?? "7") ?? 7
         let cutoff = showPast ? Date().addingTimeInterval(-days * 86_400) : Date()
         let f = ISO8601DateFormatter()
         f.timeZone = TimeZone(identifier: "America/Argentina/Buenos_Aires")

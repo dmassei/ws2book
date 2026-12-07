@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  LaunchAgent de WhatsappDM (servicio de usuario).
+  LaunchAgent de ws2book (servicio de usuario).
   Reemplazá los marcadores {{...}} antes de instalar:
-    {{BINARY}}    ruta absoluta al binario (ej. /usr/local/bin/whatsappdm)
+    {{BINARY}}    ruta absoluta al binario (ej. /usr/local/bin/ws2book)
     {{WHITELIST}} ruta a whitelist.json
-    {{DATA}}      ruta a la base propia (whatsappdm.sqlite)
+    {{DATA}}      ruta a la base propia (ws2book.sqlite)
     {{HOME}}      tu carpeta home (ej. /Users/dmassei)
   Instalación y permisos: ver README (sección launchd). El binario necesita
   Full Disk Access para leer el Group Container de WhatsApp.
@@ -13,7 +13,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.dmassei.whatsappdm</string>
+    <string>com.dmassei.ws2book</string>
 
     <key>ProgramArguments</key>
     <array>
@@ -23,9 +23,9 @@
 
     <key>EnvironmentVariables</key>
     <dict>
-        <key>WHATSAPPDM_WHITELIST</key>
+        <key>WS2BOOK_WHITELIST</key>
         <string>{{WHITELIST}}</string>
-        <key>WHATSAPPDM_DATA</key>
+        <key>WS2BOOK_DATA</key>
         <string>{{DATA}}</string>
     </dict>
 
@@ -35,9 +35,9 @@
     <true/>
 
     <key>StandardOutPath</key>
-    <string>{{HOME}}/Library/Logs/whatsappdm.log</string>
+    <string>{{HOME}}/Library/Logs/ws2book.log</string>
     <key>StandardErrorPath</key>
-    <string>{{HOME}}/Library/Logs/whatsappdm.log</string>
+    <string>{{HOME}}/Library/Logs/ws2book.log</string>
 
     <key>ProcessType</key>
     <string>Background</string>

@@ -1,4 +1,4 @@
-# WhatsappDM — lector de WhatsApp Desktop (solo lectura)
+# ws2book — lector de WhatsApp Desktop (solo lectura)
 
 ## Objetivo
 Servicio chico que lee la base local de WhatsApp Desktop para Mac, detecta mensajes
@@ -58,13 +58,13 @@ agente (para pasar eventos a la agenda). Nunca envía mensajes ni modifica Whats
 - Pipeline de eventos: **heurística + LLM**. Etapa 1 (reglas: fechas/horas/keywords) marca
   candidatos; etapa 2 (LLM) extrae el evento estructurado solo sobre candidatos.
   Proveedor por defecto: **Ollama local** (gratis y privado, los mensajes no salen de la
-  Mac; default qwen2.5:7b). Alternativa: Claude vía HTTP (WHATSAPPDM_PROVIDER=anthropic).
+  Mac; default qwen2.5:7b). Alternativa: Claude vía HTTP (WS2BOOK_PROVIDER=anthropic).
   Probado en vivo contra Ollama el 2026-12-07.
 - Medios: **solo imágenes** (flyers con fechas). OCR **local on-demand con Vision**, solo
   sobre imágenes de chats candidatos. Audios se ignoran.
-- Chats: **lista blanca** (config/whitelist.json, gitignored). Explorar con `whatsappdm chats`.
+- Chats: **lista blanca** (config/whitelist.json, gitignored). Explorar con `ws2book chats`.
 - MCP (fase 2): servidor **standalone** dentro del mismo binario — JSON-RPC 2.0 sobre stdio
-  en Swift puro, SIN el swift-sdk oficial ni dependencias SwiftPM. Subcomando `whatsappdm mcp`;
+  en Swift puro, SIN el swift-sdk oficial ni dependencias SwiftPM. Subcomando `ws2book mcp`;
   tools: buscar_mensajes, listar_eventos, estado. Probado en vivo el 2026-12-07.
 
 ### Tipos verificados (2026-12-07, contra la copia local)

@@ -21,6 +21,16 @@ struct Chat {
     let lastMessageDate: Date?
 }
 
+/// Un mensaje de contexto (vecino del evento) leído del origen, para el panel.
+struct ContextMessage: Identifiable {
+    let id: Int64        // Z_PK
+    let timeDisplay: String
+    let isFromMe: Bool
+    let sender: String
+    let text: String
+    let isAnchor: Bool   // es el mensaje del evento
+}
+
 /// Un mensaje crudo leído del origen (antes de decidir importancia).
 struct SourceMessage {
     let pk: Int64

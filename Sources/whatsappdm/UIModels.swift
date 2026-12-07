@@ -1,0 +1,227 @@
+import Foundation
+import SwiftUI
+
+// Helpers para leer los diccionarios que devuelve Store (Int64/Double/String/NSNull).
+private func s(_ v: Any?) -> String? { v as? String }
+private func i(_ v: Any?) -> Int64 { (v as? Int64) ?? 0 }
+private func d(_ v: Any?) -> Double { (v as? Double) ?? 0 }
+
+struct ChatRow: Identifiable {
+    let id: Int64        // Z_PK
+    let name: String
+    let isGroup: Bool
+    let count: Int64
+    var selected: Bool
+}
+
+@MainActor
+final class ChatsVM: ObservableObject {
+    @Published var rows: [ChatRow] = []
+    @Published var error: String?
+    @Published var saved = false
+
+    func load() {
+        error = nil; saved = false
+        do {
+            let chats = try SourceDB().listChats()
+                .sorted { $0.messageCount > $1.messageCount }   // por frecuencia de uso
+            let wl = Set(Whitelist.load().chatPKs)
+            rows = chats.map { ChatRow(id: $0.pk, name: $0.partnerName,
+                                       isGroup: $0.isGroup, count: $0.messageCount,
+                                       selected: wl.contains($0.pk)) }
+        } catch { self.error = "\(error)" }
+    }
+
+    func save() {
+        do {
+            var wl = Whitelist()
+            wl.includeAll = false
+            wl.chatPKs = rows.filter { $0.selected }.map { $0.id }
+            try wl.save()
+            saved = true
+        } catch { self.error = "\(error)" }
+    }
+
+    /// Cambia la selección de un chat y persiste (quitar desde el panel).
+    func setSelected(_ id: Int64, _ on: Bool) {
+        guard let idx = rows.firstIndex(where: { $0.id == id }) else { return }
+        rows[idx].selected = on
+        save()
+    }
+}
+
+@MainActor
+final class ContextVM: ObservableObject {
+    @Published var messages: [ContextMessage] = []
+    @Published var error: String?
+    @Published var summary: String?
+    @Published var summarizing = false
+    @Published var summaryError: String?
+
+    func load(sourcePK: Int64) {
+        error = nil; summary = nil; summaryError = nil
+        do { messages = try SourceDB().contextMessages(aroundPK: sourcePK) }
+        catch { self.error = "\(error)"; messages = [] }
+    }
+
+    /// Resumen por LLM (Ollama por defecto) del evento usando el contexto. On-demand.
+    func summarize(anchor: String) {
+        guard !messages.isEmpty else { return }
+        summarizing = true; summary = nil; summaryError = nil
+        let lines = messages.map {
+            "\($0.isAnchor ? "» " : "")\($0.sender.isEmpty ? "?" : $0.sender): \($0.text)"
+        }.joined(separator: "\n")
+        Task.detached {
+            do {
+                let client = try LLMProvider.make()
+                let sys = """
+                Resumís conversaciones de WhatsApp en español rioplatense. Te paso la charla \
+                alrededor de un evento (el mensaje del evento va marcado con »). En 1-2 frases \
+                explicá de qué se trata el evento y su contexto, para ayudar a decidir si es un \
+                evento real para agendar o ruido. Respondé SOLO JSON: {"resumen":"..."}.
+                """
+                let user = "Evento: \(anchor)\n\nConversación:\n\(lines)"
+                let raw = try client.complete(system: sys, user: user)
+                let text = ContextVM.parseResumen(raw) ?? raw
+                await MainActor.run { self.summary = text; self.summarizing = false }
+            } catch {
+                await MainActor.run { self.summaryError = "\(error)"; self.summarizing = false }
+            }
+        }
+    }
+
+    nonisolated private static func parseResumen(_ raw: String) -> String? {
+        guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}") else { return nil }
+        let s = String(raw[a...b])
+        guard let d = s.data(using: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        return o["resumen"] as? String
+    }
+}
+
+struct EventRow: Identifiable {
+    let id: Int64
+    let title: String
+    let startISO: String?
+    let endISO: String?
+    let location: String?
+    let chat: String
+    let sender: String?
+    let sourcePK: Int64
+    let msgDateISO: String?
+    let source: String?
+    let confidence: Double
+    let msgText: String?       // texto del mensaje (nil si es imagen)
+    let ocrText: String?       // texto OCR del flyer (si aplica)
+    let mediaPath: String?     // ruta relativa del adjunto (flyer), si aplica
+    var approved: Bool
+    var addedToCalendar: Bool
+
+    private static func fmt(_ iso: String?, _ pattern: String) -> String? {
+        guard let iso else { return nil }
+        let p = ISO8601DateFormatter(); p.formatOptions = [.withInternetDateTime]
+        guard let date = p.date(from: iso) else { return iso }
+        let f = DateFormatter(); f.locale = Locale(identifier: "es_AR"); f.dateFormat = pattern
+        return f.string(from: date)
+    }
+
+    var startDisplay: String { EventRow.fmt(startISO, "EEE d MMM yyyy · HH:mm") ?? "sin fecha" }
+    var endDisplay: String? { EventRow.fmt(endISO, "HH:mm") }
+    var msgDateDisplay: String? { EventRow.fmt(msgDateISO, "d MMM yyyy") }
+    var isFromImage: Bool { (mediaPath?.isEmpty == false) || ((ocrText?.isEmpty == false) && (msgText?.isEmpty != false)) }
+    var evidence: String { (msgText?.isEmpty == false ? msgText : ocrText) ?? "" }
+
+    // Títulos pobres que conviene enriquecer con el nombre del chat.
+    private static let genericTitles: Set<String> = [
+        "reunión", "reunion", "confirmación", "confirmacion", "turno", "cita",
+        "evento", "llamado", "llamada", "junta", "entrega", "pago",
+    ]
+    var isGenericTitle: Bool {
+        title.split(separator: " ").count <= 1 || EventRow.genericTitles.contains(title.lowercased())
+    }
+    /// Título "preview" que efectivamente se agenda: enriquecido con el chat si es pobre.
+    var scheduleTitle: String {
+        isGenericTitle && !chat.isEmpty ? "\(title) — \(chat)" : title
+    }
+
+    var whenText: String { startDisplay + (endDisplay.map { " – \($0)" } ?? "") }
+    var originText: String {
+        var p = [chat]
+        if let s = sender, !s.isEmpty { p.append(s) }
+        if let d = msgDateDisplay { p.append(d) }
+        return p.joined(separator: " · ")
+    }
+}
+
+@MainActor
+final class EventsVM: ObservableObject {
+    @Published var rows: [EventRow] = []
+    @Published var showPast = false      // historial corto (últimos 7 días)
+    @Published var error: String?
+    @Published var notice: String?
+
+    /// Corte: por defecto "ahora" (solo próximos); con showPast, N días atrás
+    /// (WHATSAPPDM_PAST_DAYS, default 7).
+    private var sinceISO: String {
+        let days = Double(ProcessInfo.processInfo.environment["WHATSAPPDM_PAST_DAYS"] ?? "7") ?? 7
+        let cutoff = showPast ? Date().addingTimeInterval(-days * 86_400) : Date()
+        let f = ISO8601DateFormatter()
+        f.timeZone = TimeZone(identifier: "America/Argentina/Buenos_Aires")
+        f.formatOptions = [.withInternetDateTime]
+        return f.string(from: cutoff)
+    }
+
+    func load() {
+        error = nil
+        do {
+            let store = try Store()
+            rows = try store.listEvents(since: sinceISO, limit: 500).map { r in
+                EventRow(
+                    id: i(r["id"]),
+                    title: s(r["title"]) ?? "(sin título)",
+                    startISO: s(r["starts_at"]),
+                    endISO: s(r["ends_at"]),
+                    location: s(r["location"]),
+                    chat: s(r["chat"]) ?? "",
+                    sender: s(r["sender"]),
+                    sourcePK: i(r["source_pk"]),
+                    msgDateISO: s(r["fecha_mensaje"]),
+                    source: s(r["source"]),
+                    confidence: d(r["confidence"]),
+                    msgText: s(r["texto_msg"]),
+                    ocrText: s(r["ocr"]),
+                    mediaPath: s(r["media_path"]),
+                    approved: i(r["approved"]) == 1,
+                    addedToCalendar: i(r["added_to_calendar"]) == 1)
+            }
+        } catch { self.error = "\(error)" }
+    }
+
+    func setShowPast(_ on: Bool) { showPast = on; load() }
+
+    func addToCalendar(_ row: EventRow) {
+        notice = nil; error = nil
+        Task {
+            do {
+                try await CalendarService.addEvent(title: row.scheduleTitle, startISO: row.startISO,
+                                                   endISO: row.endISO, location: row.location)
+                try Store().markAddedToCalendar(eventID: row.id)
+                if let idx = rows.firstIndex(where: { $0.id == row.id }) { rows[idx].addedToCalendar = true }
+                notice = "Agregado al Calendario: \(row.scheduleTitle)"
+            } catch { self.error = "Calendario: \(error)" }
+        }
+    }
+
+    /// Agenda con datos editados en el diálogo.
+    func addToCalendarEdited(id: Int64, title: String, start: Date, end: Date?, location: String?) {
+        notice = nil; error = nil
+        Task {
+            do {
+                try await CalendarService.addEvent(title: title, start: start, end: end, location: location)
+                try Store().markAddedToCalendar(eventID: id)
+                if let idx = rows.firstIndex(where: { $0.id == id }) { rows[idx].addedToCalendar = true }
+                notice = "Agregado al Calendario: \(title)"
+            } catch { self.error = "Calendario: \(error)" }
+        }
+    }
+}

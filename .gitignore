@@ -13,5 +13,11 @@ config/whitelist.json
 .swiftpm/
 *.o
 
+# App bundle generado
+/WhatsappDM.app/
+/dev.sqlite*
+/run.log
+/ui.log
+
 # macOS
 .DS_Store

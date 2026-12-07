@@ -41,6 +41,47 @@ final class SourceDB {
         return out
     }
 
+    /// Mensajes de contexto alrededor de un mensaje (por su Z_PK), misma sesión.
+    /// Z_PK es global y no contiguo, así que se ordena por posición dentro de la sesión.
+    func contextMessages(aroundPK pk: Int64, before: Int = 8, after: Int = 2) throws -> [ContextMessage] {
+        var sess: Int64?
+        try db.query("SELECT ZCHATSESSION FROM ZWAMESSAGE WHERE Z_PK = ?;", bind: [.int(pk)]) { sess = $0.int(0) }
+        guard let sess else { return [] }
+
+        let cols = "Z_PK, ZMESSAGEDATE, ZISFROMME, ZPUSHNAME, ZTEXT, ZMESSAGETYPE"
+        func make(_ r: Statement) -> ContextMessage {
+            let f = DateFormatter(); f.locale = Locale(identifier: "es_AR"); f.dateFormat = "d MMM HH:mm"
+            let body: String
+            if let t = r.text(4), !t.isEmpty { body = t }
+            else {
+                switch r.int(5) {
+                case 1: body = "🖼️ [imagen]"
+                case 2: body = "🎞️ [video]"
+                case 3: body = "🎤 [audio]"
+                case 8: body = "📎 [documento]"
+                case 15: body = "[sticker]"
+                default: body = "[sin texto]"
+                }
+            }
+            let isMe = r.int(2) == 1
+            return ContextMessage(
+                id: r.int(0),
+                timeDisplay: f.string(from: date(fromCoreData: r.double(1))),
+                isFromMe: isMe,
+                sender: isMe ? "Yo" : (r.text(3) ?? ""),
+                text: body,
+                isAnchor: r.int(0) == pk)
+        }
+
+        var pre: [ContextMessage] = []
+        try db.query("SELECT \(cols) FROM ZWAMESSAGE WHERE ZCHATSESSION=? AND Z_PK<? ORDER BY Z_PK DESC LIMIT ?;",
+                     bind: [.int(sess), .int(pk), .int(Int64(before))]) { pre.append(make($0)) }
+        var out = Array(pre.reversed())
+        try db.query("SELECT \(cols) FROM ZWAMESSAGE WHERE ZCHATSESSION=? AND Z_PK>=? ORDER BY Z_PK ASC LIMIT ?;",
+                     bind: [.int(sess), .int(pk), .int(Int64(after + 1))]) { out.append(make($0)) }
+        return out
+    }
+
     /// Trae mensajes nuevos (Z_PK > cursor) de los chats dados, ordenados por Z_PK.
     /// Si `chatPKs` es vacío, trae de todos los chats.
     func fetchNewMessages(afterPK cursor: Int64, chatPKs: [Int64], limit: Int = 500) throws -> [SourceMessage] {

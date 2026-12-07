@@ -18,6 +18,21 @@ struct Whitelist: Codable {
         return (try? JSONDecoder().decode(Whitelist.self, from: data)) ?? Whitelist()
     }
 
+    /// Dónde guardar: el whitelist.json existente, o uno por defecto en ~/.config.
+    static var saveURL: URL {
+        if let existing = Paths.whitelist { return existing }
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/whatsappdm", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("whitelist.json")
+    }
+
+    func save(to url: URL = Whitelist.saveURL) throws {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try enc.encode(self).write(to: url)
+    }
+
     /// Resuelve los Z_PK finales a partir de los chats del origen.
     func resolvePKs(allChats: [Chat]) -> [Int64] {
         if includeAll { return [] } // vacío = sin filtro en SourceDB.fetchNewMessages

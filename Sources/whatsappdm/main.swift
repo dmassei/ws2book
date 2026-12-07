@@ -12,6 +12,7 @@ func usage() {
       whatsappdm extract [--limit N]  Corre el extractor LLM sobre candidatos pendientes
       whatsappdm run               Modo servicio (sondeo continuo)
       whatsappdm mcp               Servidor MCP (JSON-RPC por stdio) sobre la base propia
+      whatsappdm ui                Abre la interfaz gráfica (whitelist, eventos, calendario)
       whatsappdm version           Versión
 
     Variables de entorno:
@@ -27,7 +28,10 @@ func usage() {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-let cmd = args.first ?? "help"
+// Si se abre como .app (doble clic), sin argumentos, arrancar la UI.
+let inAppBundle = Bundle.main.bundlePath.hasSuffix(".app")
+    || Bundle.main.bundlePath.contains(".app/Contents/")
+let cmd = args.first ?? (inAppBundle ? "ui" : "help")
 
 do {
     switch cmd {
@@ -63,6 +67,9 @@ do {
 
     case "mcp":
         try MCPServer().run()
+
+    case "ui":
+        launchUI()
 
     case "version", "--version", "-v":
         print(version)

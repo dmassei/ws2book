@@ -54,10 +54,49 @@ final class Store {
             location    TEXT,
             confidence  REAL,
             source      TEXT,                        -- 'heuristica' | 'llm'
+            approved          INTEGER NOT NULL DEFAULT 0,  -- aprobado para la agenda
+            added_to_calendar INTEGER NOT NULL DEFAULT 0,  -- ya agregado al Calendario
             created_at  TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE INDEX IF NOT EXISTS idx_events_starts ON events(starts_at);
         """)
+        // Migración idempotente para bases ya creadas (ignora "duplicate column").
+        try? db.exec("ALTER TABLE events ADD COLUMN approved INTEGER NOT NULL DEFAULT 0;")
+        try? db.exec("ALTER TABLE events ADD COLUMN added_to_calendar INTEGER NOT NULL DEFAULT 0;")
+    }
+
+    // MARK: - Estado de aprobación (UI)
+
+    /// Preferencia: agendar automáticamente los eventos nuevos.
+    func autoSchedule() -> Bool {
+        var v = false
+        try? db.query("SELECT value FROM ingest_state WHERE key='auto_schedule';") { r in
+            v = (r.text(0) == "1")
+        }
+        return v
+    }
+
+    func setAutoSchedule(_ on: Bool) throws {
+        let st = try db.prepare(
+            "INSERT INTO ingest_state(key,value) VALUES('auto_schedule',?) " +
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value;")
+        defer { st.finalize() }
+        st.bindAll([.text(on ? "1" : "0")])
+        try st.step()
+    }
+
+    func setApproved(eventID: Int64, _ approved: Bool) throws {
+        let st = try db.prepare("UPDATE events SET approved=? WHERE id=?;")
+        defer { st.finalize() }
+        st.bindAll([.int(approved ? 1 : 0), .int(eventID)])
+        try st.step()
+    }
+
+    func markAddedToCalendar(eventID: Int64) throws {
+        let st = try db.prepare("UPDATE events SET added_to_calendar=1 WHERE id=?;")
+        defer { st.finalize() }
+        st.bindAll([.int(eventID)])
+        try st.step()
     }
 
     // MARK: - Cursor
@@ -125,7 +164,7 @@ final class Store {
         SELECT id, date, COALESCE(NULLIF(text,''), ocr_text) AS body
         FROM messages
         WHERE extracted = 0 AND body IS NOT NULL AND body <> ''
-        ORDER BY id ASC
+        ORDER BY id DESC
         LIMIT ?;
         """
         try db.query(sql, bind: [.int(Int64(limit))]) { r in
@@ -161,8 +200,10 @@ final class Store {
     /// Lista eventos extraídos, opcionalmente desde una fecha ISO (por starts_at).
     func listEvents(since: String?, limit: Int) throws -> [[String: Any]] {
         var sql = """
-        SELECT e.id, m.chat, m.is_group, m.date AS fecha_mensaje,
-               e.title, e.starts_at, e.ends_at, e.location, e.confidence,
+        SELECT e.id, m.chat, m.is_group, m.date AS fecha_mensaje, m.sender, m.source_pk,
+               e.title, e.starts_at, e.ends_at, e.location, e.confidence, e.source,
+               e.approved, e.added_to_calendar, m.media_path,
+               m.text AS texto_msg, m.ocr_text AS ocr,
                COALESCE(NULLIF(m.text,''), m.ocr_text) AS texto
         FROM events e
         JOIN messages m ON e.message_id = m.id

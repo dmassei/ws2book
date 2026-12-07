@@ -1,0 +1,17 @@
+# Copias de la base de WhatsApp: contienen todos los chats, nunca a git
+ChatStorage.sqlite*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Lista blanca real (tiene nombres de contactos): solo se versiona el ejemplo
+/whitelist.json
+config/whitelist.json
+
+# Build de Swift
+/.build/
+.swiftpm/
+*.o
+
+# macOS
+.DS_Store

@@ -1,0 +1,10 @@
+{
+  "_comment": "Copiá este archivo a ./whitelist.json (o ~/.config/whatsappdm/whitelist.json) y editalo. Conseguí los PK/nombres con: whatsappdm chats",
+  "includeAll": false,
+  "chatPKs": [],
+  "chatNames": [
+    "Mamá",
+    "Trabajo - Equipo"
+  ],
+  "contactJIDs": []
+}

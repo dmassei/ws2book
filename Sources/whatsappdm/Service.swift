@@ -73,22 +73,42 @@ final class Service {
         return (processed, events)
     }
 
-    /// Modo servicio: sondeo de respaldo cada `interval` segundos.
-    /// (FSEvents sobre el -wal se agrega en la próxima etapa.)
-    func runLoop(interval: TimeInterval = 45) throws {
-        log("servicio iniciado (intervalo \(Int(interval))s)")
-        while true {
-            do {
-                let r = try scanOnce()
-                if r.read > 0 { log("scan: leídos \(r.read), guardados \(r.saved)") }
-            } catch {
-                log("error en scan: \(error)")  // sin texto de mensajes en logs
+    /// Modo servicio: reacciona a cambios del -wal vía FSEvents, con sondeo de respaldo.
+    /// Todas las corridas se serializan en una cola propia (scanOnce no es reentrante).
+    func runLoop(interval: TimeInterval = 45) -> Never {
+        let dir = Paths.sourceDB.deletingLastPathComponent().path
+        log("servicio iniciado (watch \(dir), sondeo \(Int(interval))s)")
+
+        let scanQueue = DispatchQueue(label: "whatsappdm.scan")
+        let runScan: @Sendable () -> Void = { [self] in
+            scanQueue.async {
+                do {
+                    let r = try self.scanOnce()
+                    if r.read > 0 { self.log("scan: leídos \(r.read), guardados \(r.saved)") }
+                } catch {
+                    self.log("error en scan: \(error)")  // sin texto de mensajes en logs
+                }
             }
-            Thread.sleep(forTimeInterval: interval)
         }
+
+        runScan()  // corrida inicial (backfill de lo pendiente)
+
+        let watcher = FileWatcher(paths: [dir]) { runScan() }
+        watcher.start()
+
+        // Sondeo de respaldo por si FSEvents pierde algún cambio.
+        let timer = DispatchSource.makeTimerSource(queue: scanQueue)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { runScan() }
+        timer.resume()
+
+        RunLoop.main.run()   // mantiene vivo el proceso
+        fatalError("run loop terminó")  // inalcanzable
     }
 
     private func log(_ s: String) {
         FileHandle.standardError.write(Data("[whatsappdm] \(s)\n".utf8))
     }
 }
+
+extension Service: @unchecked Sendable {}

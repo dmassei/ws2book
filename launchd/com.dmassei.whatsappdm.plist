@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LaunchAgent de WhatsappDM (servicio de usuario).
+  Reemplazá los marcadores {{...}} antes de instalar:
+    {{BINARY}}    ruta absoluta al binario (ej. /usr/local/bin/whatsappdm)
+    {{WHITELIST}} ruta a whitelist.json
+    {{DATA}}      ruta a la base propia (whatsappdm.sqlite)
+    {{HOME}}      tu carpeta home (ej. /Users/dmassei)
+  Instalación y permisos: ver README (sección launchd). El binario necesita
+  Full Disk Access para leer el Group Container de WhatsApp.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.dmassei.whatsappdm</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{BINARY}}</string>
+        <string>run</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>WHATSAPPDM_WHITELIST</key>
+        <string>{{WHITELIST}}</string>
+        <key>WHATSAPPDM_DATA</key>
+        <string>{{DATA}}</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>{{HOME}}/Library/Logs/whatsappdm.log</string>
+    <key>StandardErrorPath</key>
+    <string>{{HOME}}/Library/Logs/whatsappdm.log</string>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

@@ -19,7 +19,7 @@ El binario queda en `.build/debug/whatsappdm` (o `.build/release/` con `swift bu
 whatsappdm chats [--min N]      # lista chats para armar la lista blanca
 whatsappdm scan                 # procesa un lote incremental y termina
 whatsappdm extract [--limit N]  # corre el extractor LLM sobre candidatos pendientes
-whatsappdm run                  # modo servicio (sondeo continuo)
+whatsappdm run                  # modo servicio: ingesta continua (FSEvents + sondeo)
 ```
 
 ### Extracción de eventos (etapa 2, LLM)
@@ -75,6 +75,26 @@ WHATSAPPDM_WHITELIST="$PWD/whitelist.json" \
 ./.build/debug/whatsappdm scan
 ```
 
+### Servicio continuo (launchd)
+`whatsappdm run` reacciona a los cambios del `-wal` vía FSEvents (con sondeo de respaldo
+cada 45 s) e **ingesta** los mensajes nuevos de la lista blanca. La extracción de eventos
+(`extract`) es un paso aparte (se puede correr a mano o agendar).
+
+Para que corra solo con tu sesión (LaunchAgent):
+```bash
+swift build -c release
+sudo cp .build/release/whatsappdm /usr/local/bin/whatsappdm
+```
+Editá `launchd/com.dmassei.whatsappdm.plist` reemplazando los marcadores `{{...}}` y:
+```bash
+cp launchd/com.dmassei.whatsappdm.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.dmassei.whatsappdm.plist
+# ver logs:  tail -f ~/Library/Logs/whatsappdm.log
+```
+**Permiso de macOS**: dale *Acceso total al disco* (System Settings → Privacy & Security →
+Full Disk Access) al binario `/usr/local/bin/whatsappdm`, para que pueda leer el Group
+Container de WhatsApp. El permiso va solo a este binario, no al agente que consulta el MCP.
+
 ## Estado
 - [x] Lector solo-lectura del origen (SQLite3 del sistema, sin deps).
 - [x] Base propia normalizada + cursor incremental idempotente (por stanza_id).
@@ -83,5 +103,5 @@ WHATSAPPDM_WHITELIST="$PWD/whitelist.json" \
 - [x] Lista blanca por config.
 - [x] Extractor de eventos con LLM (etapa 2) — Ollama local (default) o Claude; probado en vivo contra Ollama.
 - [x] Servidor MCP (fase 2) — JSON-RPC stdio, sin deps; probado en vivo.
-- [ ] FSEvents sobre el -wal (hoy solo sondeo).
-- [ ] launchd para correr como servicio de usuario.
+- [x] FSEvents sobre el -wal + sondeo de respaldo (servicio `run`).
+- [x] launchd para correr como servicio de usuario (plantilla + instrucciones).

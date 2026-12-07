@@ -50,6 +50,29 @@ final class Service {
         return (read, saved)
     }
 
+    /// Etapa 2: corre el extractor LLM sobre los candidatos pendientes.
+    /// Devuelve (procesados, eventos encontrados). Proveedor por WHATSAPPDM_PROVIDER
+    /// (ollama por defecto, local y gratis; anthropic requiere ANTHROPIC_API_KEY).
+    @discardableResult
+    func extractPending(limit: Int = 100) throws -> (processed: Int, events: Int) {
+        let client = try LLMProvider.make()
+        let minConf = Double(ProcessInfo.processInfo.environment["WHATSAPPDM_MIN_CONFIDENCE"] ?? "") ?? 0.6
+        let extractor = LLMEventExtractor(client: client, minConfidence: minConf)
+
+        let pending = try store.pendingForExtraction(limit: limit)
+        var processed = 0, events = 0
+        for m in pending {
+            // "now" = la fecha del mensaje, para resolver fechas relativas.
+            if let ev = extractor.extract(text: m.text, now: m.date) {
+                try store.insertEvent(messageID: m.id, ev)
+                events += 1
+            }
+            try store.markExtracted(m.id)
+            processed += 1
+        }
+        return (processed, events)
+    }
+
     /// Modo servicio: sondeo de respaldo cada `interval` segundos.
     /// (FSEvents sobre el -wal se agrega en la próxima etapa.)
     func runLoop(interval: TimeInterval = 45) throws {

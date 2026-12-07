@@ -56,8 +56,10 @@ agente (para pasar eventos a la agenda). Nunca envía mensajes ni modifica Whats
   puede reprocesar lo viejo sin volver al origen (el -wal rota). Posible mejora futura:
   staging de texto crudo con purga a los N días.
 - Pipeline de eventos: **heurística + LLM**. Etapa 1 (reglas: fechas/horas/keywords) marca
-  candidatos; etapa 2 (LLM/Claude) extrae el evento estructurado solo sobre candidatos.
-  El LLM está como stub (LLMEventExtractor), se implementa en la etapa de inteligencia.
+  candidatos; etapa 2 (LLM) extrae el evento estructurado solo sobre candidatos.
+  Proveedor por defecto: **Ollama local** (gratis y privado, los mensajes no salen de la
+  Mac; default qwen2.5:7b). Alternativa: Claude vía HTTP (WHATSAPPDM_PROVIDER=anthropic).
+  Probado en vivo contra Ollama el 2026-12-07.
 - Medios: **solo imágenes** (flyers con fechas). OCR **local on-demand con Vision**, solo
   sobre imágenes de chats candidatos. Audios se ignoran.
 - Chats: **lista blanca** (config/whitelist.json, gitignored). Explorar con `whatsappdm chats`.

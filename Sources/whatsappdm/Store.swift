@@ -37,8 +37,10 @@ final class Store {
             text            TEXT,                    -- texto del mensaje u OCR
             media_path      TEXT,
             ocr_text        TEXT,                    -- texto extraído de imagen (si aplica)
+            extracted       INTEGER NOT NULL DEFAULT 0,  -- ya pasó por el extractor LLM
             created_at      TEXT NOT NULL DEFAULT (datetime('now'))
         );
+        CREATE INDEX IF NOT EXISTS idx_messages_extracted ON messages(extracted);
         CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date);
         CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat);
 
@@ -110,5 +112,52 @@ final class Store {
         // Nota: con DO NOTHING no distinguimos insert de no-op sin un SELECT extra.
         // Para esta fase alcanza con la garantía de unicidad.
         return nil
+    }
+
+    // MARK: - Extracción de eventos (etapa 2)
+
+    struct PendingMessage { let id: Int64; let text: String; let date: Date }
+
+    /// Mensajes importantes que todavía no pasaron por el extractor, con texto utilizable.
+    func pendingForExtraction(limit: Int) throws -> [PendingMessage] {
+        var out: [PendingMessage] = []
+        let sql = """
+        SELECT id, date, COALESCE(NULLIF(text,''), ocr_text) AS body
+        FROM messages
+        WHERE extracted = 0 AND body IS NOT NULL AND body <> ''
+        ORDER BY id ASC
+        LIMIT ?;
+        """
+        try db.query(sql, bind: [.int(Int64(limit))]) { r in
+            guard let body = r.text(2) else { return }
+            let date = ISO8601DateFormatter().date(from: r.text(1) ?? "") ?? Date()
+            out.append(PendingMessage(id: r.int(0), text: body, date: date))
+        }
+        return out
+    }
+
+    func markExtracted(_ id: Int64) throws {
+        let st = try db.prepare("UPDATE messages SET extracted = 1 WHERE id = ?;")
+        defer { st.finalize() }
+        st.bindAll([.int(id)])
+        try st.step()
+    }
+
+    func insertEvent(messageID: Int64, _ e: ExtractedEvent) throws {
+        let st = try db.prepare("""
+        INSERT INTO events(message_id, title, starts_at, ends_at, location, confidence, source)
+        VALUES(?,?,?,?,?,?,?);
+        """)
+        defer { st.finalize() }
+        st.bindAll([
+            .int(messageID),
+            e.title.map { SQLiteValue.text($0) } ?? .null,
+            e.startsAt.map { SQLiteValue.text($0) } ?? .null,
+            e.endsAt.map { SQLiteValue.text($0) } ?? .null,
+            e.location.map { SQLiteValue.text($0) } ?? .null,
+            .double(e.confidence),
+            .text(e.source),
+        ])
+        try st.step()
     }
 }

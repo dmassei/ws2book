@@ -12,6 +12,7 @@ func usage() {
       ws2book extract [--limit N]  Corre el extractor LLM sobre candidatos pendientes
       ws2book run               Modo servicio (sondeo continuo)
       ws2book mcp               Servidor MCP (JSON-RPC por stdio) sobre la base propia
+      ws2book doctor           Diagnóstico: verifica OCR de imágenes de la whitelist
       ws2book ui                Abre la interfaz gráfica (whitelist, eventos, calendario)
       ws2book version           Versión
 
@@ -64,6 +65,32 @@ do {
 
     case "run":
         try Service().runLoop()
+
+    case "doctor":
+        let chats = try SourceDB().listChats()
+        let wl = Whitelist.load()
+        let pks = wl.resolvePKs(allChats: chats)
+        print("Base de media: \(Paths.mediaRoot.path)")
+        print("Chats en whitelist: \(wl.includeAll ? chats.count : pks.count)")
+        let imgs = try SourceDB().imageMessages(chatPKs: pks, sinceDays: 90, limit: 40)
+        print("Imágenes recientes (90 días): \(imgs.count)")
+        var found = 0, ocrOk = 0, shown = 0
+        for im in imgs {
+            guard let p = im.mediaPath else { continue }
+            let url = OCR.resolve(mediaLocalPath: p)
+            let exists = url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+            if exists { found += 1 }
+            var txt: String?
+            if exists { txt = OCR.text(fromImageAt: p) }
+            if let t = txt, !t.isEmpty { ocrOk += 1 }
+            if shown < 5 {
+                shown += 1
+                let ocrInfo = (txt?.isEmpty == false) ? "OCR sí: \(txt!.prefix(45))…"
+                    : (exists ? "OCR vacío" : "ARCHIVO FALTA")
+                print("· \(im.chat): \(ocrInfo)")
+            }
+        }
+        print("Resumen: \(imgs.count) imágenes · \(found) con archivo · \(ocrOk) con texto OCR")
 
     case "mcp":
         try MCPServer().run()

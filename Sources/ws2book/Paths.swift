@@ -18,9 +18,11 @@ enum Paths {
             .appendingPathComponent("ChatStorage.sqlite")
     }
 
-    /// Carpeta donde WhatsApp guarda los adjuntos locales (base para ZMEDIALOCALPATH).
+    /// Base para resolver ZMEDIALOCALPATH. Verificado (2026-12-07): esas rutas
+    /// ("Media/<chat>/.../archivo.jpg") son relativas a la carpeta Message/ del
+    /// container de WhatsApp → container/Message/Media/<chat>/...
     static var mediaRoot: URL {
-        sourceDB.deletingLastPathComponent().appendingPathComponent("Message/Media")
+        sourceDB.deletingLastPathComponent().appendingPathComponent("Message")
     }
 
     /// Base propia (fuera de la carpeta de WhatsApp).

@@ -21,7 +21,9 @@ final class OllamaClient: LLMClient {
     var format: [String: Any]? = nil
 
     init() {
-        self.model = ProcessInfo.processInfo.environment["WS2BOOK_MODEL"] ?? "qwen2.5:7b"
+        // 3b-instruct por defecto: rápido para extracción masiva. Para más calidad:
+        // WS2BOOK_MODEL=qwen2.5:7b
+        self.model = ProcessInfo.processInfo.environment["WS2BOOK_MODEL"] ?? "qwen2.5:3b-instruct"
         let base = ProcessInfo.processInfo.environment["WS2BOOK_OLLAMA_URL"] ?? "http://localhost:11434"
         self.endpoint = URL(string: "\(base)/api/chat")!
         let cfg = URLSessionConfiguration.default

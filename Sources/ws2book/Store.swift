@@ -56,6 +56,7 @@ final class Store {
             source      TEXT,                        -- 'heuristica' | 'llm'
             approved          INTEGER NOT NULL DEFAULT 0,  -- aprobado para la agenda
             added_to_calendar INTEGER NOT NULL DEFAULT 0,  -- ya agregado al Calendario
+            dismissed         INTEGER NOT NULL DEFAULT 0,  -- descartado por el usuario
             created_at  TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE INDEX IF NOT EXISTS idx_events_starts ON events(starts_at);
@@ -63,6 +64,7 @@ final class Store {
         // Migración idempotente para bases ya creadas (ignora "duplicate column").
         try? db.exec("ALTER TABLE events ADD COLUMN approved INTEGER NOT NULL DEFAULT 0;")
         try? db.exec("ALTER TABLE events ADD COLUMN added_to_calendar INTEGER NOT NULL DEFAULT 0;")
+        try? db.exec("ALTER TABLE events ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;")
     }
 
     // MARK: - Estado de aprobación (UI)
@@ -92,6 +94,13 @@ final class Store {
         try st.step()
     }
 
+    func dismissEvent(eventID: Int64) throws {
+        let st = try db.prepare("UPDATE events SET dismissed=1 WHERE id=?;")
+        defer { st.finalize() }
+        st.bindAll([.int(eventID)])
+        try st.step()
+    }
+
     func markAddedToCalendar(eventID: Int64) throws {
         let st = try db.prepare("UPDATE events SET added_to_calendar=1 WHERE id=?;")
         defer { st.finalize() }
@@ -115,6 +124,24 @@ final class Store {
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value;")
         defer { st.finalize() }
         st.bindAll([.text(String(pk))])
+        try st.step()
+    }
+
+    /// Cursor POR CHAT (último Z_PK procesado de ese chat). Un chat nuevo arranca en 0,
+    /// así hace backfill de su ventana reciente al agregarlo a la whitelist.
+    func chatCursor(_ chatPK: Int64) throws -> Int64 {
+        var v: Int64 = 0
+        try db.query("SELECT value FROM ingest_state WHERE key = ?;",
+                     bind: [.text("cursor:\(chatPK)")]) { v = Int64($0.text(0) ?? "0") ?? 0 }
+        return v
+    }
+
+    func setChatCursor(_ chatPK: Int64, _ value: Int64) throws {
+        let st = try db.prepare(
+            "INSERT INTO ingest_state(key, value) VALUES(?, ?) " +
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value;")
+        defer { st.finalize() }
+        st.bindAll([.text("cursor:\(chatPK)"), .text(String(value))])
         try st.step()
     }
 
@@ -207,10 +234,11 @@ final class Store {
                COALESCE(NULLIF(m.text,''), m.ocr_text) AS texto
         FROM events e
         JOIN messages m ON e.message_id = m.id
+        WHERE e.dismissed = 0
         """
         var binds: [SQLiteValue] = []
         if let since {
-            sql += "\nWHERE e.starts_at >= ?"
+            sql += "\nAND e.starts_at >= ?"
             binds.append(.text(since))
         }
         sql += "\nORDER BY e.starts_at ASC\nLIMIT ?;"

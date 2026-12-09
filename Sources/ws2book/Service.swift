@@ -16,36 +16,39 @@ final class Service {
     @discardableResult
     func scanOnce() throws -> (read: Int, saved: Int) {
         let allChats = try source.listChats()
-        let pks = whitelist.resolvePKs(allChats: allChats)
+        // Chats a procesar: la whitelist, o todos si includeAll.
+        let targetPKs = whitelist.includeAll
+            ? allChats.map { $0.pk }
+            : whitelist.resolvePKs(allChats: allChats)
+        if targetPKs.isEmpty { return (0, 0) }  // sin whitelist => nada (privacidad)
 
-        // Sin lista blanca y sin includeAll => no procesar nada (evita ruido/privacidad).
-        if pks.isEmpty && !whitelist.includeAll {
-            return (0, 0)
-        }
-
-        var cursor = try store.cursor()
+        // Ventana reciente: por defecto 45 días (lo viejo son eventos pasados).
+        let scanDays = Int(ProcessInfo.processInfo.environment["WS2BOOK_SCAN_DAYS"] ?? "") ?? 45
+        let ocrCutoff = Date().addingTimeInterval(-90 * 86_400)
         var read = 0, saved = 0
 
-        while true {
-            let batch = try source.fetchNewMessages(afterPK: cursor, chatPKs: pks)
-            if batch.isEmpty { break }
-            for m in batch {
-                read += 1
-                cursor = max(cursor, m.pk)
-
-                // OCR on-demand solo para imágenes.
-                var ocrText: String? = nil
-                if m.type == MessageType.image.rawValue, let p = m.mediaLocalPath {
-                    ocrText = OCR.text(fromImageAt: p)
+        // Cursor POR CHAT: un chat recién agregado arranca en 0 y hace backfill;
+        // los que ya estaban siguen incrementales.
+        for chat in targetPKs {
+            var cursor = try store.chatCursor(chat)
+            while true {
+                let batch = try source.fetchNewMessages(afterPK: cursor, chatPKs: [chat], sinceDays: scanDays)
+                if batch.isEmpty { break }
+                for m in batch {
+                    read += 1
+                    cursor = max(cursor, m.pk)
+                    var ocrText: String? = nil
+                    if m.type == MessageType.image.rawValue, let p = m.mediaLocalPath, m.date > ocrCutoff {
+                        ocrText = OCR.text(fromImageAt: p)
+                    }
+                    if Heuristics.isImportant(m, ocrText: ocrText) {
+                        try store.upsertMessage(m, ocrText: ocrText)
+                        saved += 1
+                    }
                 }
-
-                if Heuristics.isImportant(m, ocrText: ocrText) {
-                    try store.upsertMessage(m, ocrText: ocrText)
-                    saved += 1
-                }
+                try store.setChatCursor(chat, cursor)
+                if batch.count < 500 { break }
             }
-            try store.setCursor(cursor)
-            if batch.count < 500 { break }  // último lote
         }
         return (read, saved)
     }

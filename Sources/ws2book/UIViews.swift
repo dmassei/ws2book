@@ -20,7 +20,8 @@ struct ContentView: View {
                 Divider()
                 FlyerDetailView(row: selectedRow,
                                 onCalendar: { if let r = selectedRow { eventsVM.addToCalendar(r) } },
-                                onEdit: { if let r = selectedRow { editingRow = r } })
+                                onEdit: { if let r = selectedRow { editingRow = r } },
+                                onDismiss: { if let r = selectedRow { eventsVM.dismiss(r); selectedID = nil } })
             }
         }
         .frame(minWidth: 1060, minHeight: 600)
@@ -157,8 +158,13 @@ struct EventsListView: View {
                     get: { vm.showPast }, set: { vm.setShowPast($0) }))
                     .toggleStyle(.switch).font(.caption)
                     .help("Mostrar también eventos recientes del pasado")
-                Button { vm.load() } label: { Image(systemName: "arrow.clockwise") }
-                    .controlSize(.small).help("Actualizar")
+                if vm.busy {
+                    ProgressView().controlSize(.small)
+                    if let st = vm.status { Text(st).font(.caption).foregroundStyle(.secondary) }
+                } else {
+                    Button { vm.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                        .controlSize(.small).help("Buscar eventos nuevos y actualizar")
+                }
             }
             .padding(.horizontal).padding(.top)
 
@@ -171,7 +177,8 @@ struct EventsListView: View {
                 List(vm.rows) { row in
                     EventRowView(row: row,
                                  onCalendar: { vm.addToCalendar(row) },
-                                 onEdit: { onEdit(row) })
+                                 onEdit: { onEdit(row) },
+                                 onDismiss: { vm.dismiss(row) })
                         .padding(.vertical, 2)
                         .background(row.id == selectedID
                                     ? Color.accentColor.opacity(0.12) : Color.clear,
@@ -190,6 +197,7 @@ private struct EventRowView: View {
     let row: EventRow
     let onCalendar: () -> Void
     let onEdit: () -> Void
+    let onDismiss: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -213,8 +221,11 @@ private struct EventRowView: View {
             Label(row.originText, systemImage: row.isFromImage ? "photo.on.rectangle" : "text.bubble")
                 .font(.caption).foregroundStyle(.tertiary)
 
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
+                Button { onDismiss() } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).controlSize(.small)
+                    .help("Descartar: no volver a mostrarlo")
                 CalendarStatus(added: row.addedToCalendar, onAdd: onCalendar, onEdit: onEdit)
             }
         }
@@ -250,6 +261,7 @@ struct FlyerDetailView: View {
     let row: EventRow?
     let onCalendar: () -> Void
     let onEdit: () -> Void
+    let onDismiss: () -> Void
 
     var body: some View {
         if let row {
@@ -265,6 +277,8 @@ struct FlyerDetailView: View {
                             }
                         }
                         Spacer()
+                        Button { onDismiss() } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless).help("Descartar: no volver a mostrarlo")
                         CalendarStatus(added: row.addedToCalendar, onAdd: onCalendar, onEdit: onEdit)
                     }
                     detailLine("clock", row.whenText)

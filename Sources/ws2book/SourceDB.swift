@@ -41,6 +41,29 @@ final class SourceDB {
         return out
     }
 
+    struct ImageMsg { let pk: Int64; let chat: String; let date: Date; let mediaPath: String? }
+
+    /// Imágenes recientes de los chats dados (para el diagnóstico de OCR).
+    func imageMessages(chatPKs: [Int64], sinceDays: Int, limit: Int) throws -> [ImageMsg] {
+        let cutoff = Date().addingTimeInterval(-Double(sinceDays) * 86_400)
+            .timeIntervalSince1970 - Paths.coreDataEpochOffset
+        let filter = chatPKs.isEmpty ? ""
+            : "AND m.ZCHATSESSION IN (\(chatPKs.map(String.init).joined(separator: ",")))"
+        var out: [ImageMsg] = []
+        try db.query("""
+        SELECT m.Z_PK, cs.ZPARTNERNAME, m.ZMESSAGEDATE, mi.ZMEDIALOCALPATH
+        FROM ZWAMESSAGE m
+        JOIN ZWACHATSESSION cs ON m.ZCHATSESSION = cs.Z_PK
+        LEFT JOIN ZWAMEDIAITEM mi ON m.ZMEDIAITEM = mi.Z_PK
+        WHERE m.ZMESSAGETYPE = 1 AND m.ZMESSAGEDATE > ? \(filter)
+        ORDER BY m.ZMESSAGEDATE DESC LIMIT ?;
+        """, bind: [.double(cutoff), .int(Int64(limit))]) { r in
+            out.append(ImageMsg(pk: r.int(0), chat: r.text(1) ?? "",
+                                date: self.date(fromCoreData: r.double(2)), mediaPath: r.text(3)))
+        }
+        return out
+    }
+
     /// Mensajes de contexto alrededor de un mensaje (por su Z_PK), misma sesión.
     /// Z_PK es global y no contiguo, así que se ordena por posición dentro de la sesión.
     func contextMessages(aroundPK pk: Int64, before: Int = 8, after: Int = 2) throws -> [ContextMessage] {
@@ -83,12 +106,23 @@ final class SourceDB {
     }
 
     /// Trae mensajes nuevos (Z_PK > cursor) de los chats dados, ordenados por Z_PK.
-    /// Si `chatPKs` es vacío, trae de todos los chats.
-    func fetchNewMessages(afterPK cursor: Int64, chatPKs: [Int64], limit: Int = 500) throws -> [SourceMessage] {
+    /// Si `chatPKs` es vacío, trae de todos los chats. `sinceDays` acota a mensajes
+    /// recientes (para la agenda: lo viejo son eventos pasados).
+    func fetchNewMessages(afterPK cursor: Int64, chatPKs: [Int64], limit: Int = 500,
+                          sinceDays: Int? = nil) throws -> [SourceMessage] {
         var out: [SourceMessage] = []
         let filter = chatPKs.isEmpty
             ? ""
             : "AND m.ZCHATSESSION IN (\(chatPKs.map(String.init).joined(separator: ",")))"
+        var dateFilter = ""
+        var binds: [SQLiteValue] = [.int(cursor)]
+        if let sinceDays {
+            let cutoff = Date().addingTimeInterval(-Double(sinceDays) * 86_400)
+                .timeIntervalSince1970 - Paths.coreDataEpochOffset
+            dateFilter = "AND m.ZMESSAGEDATE > ?"
+            binds.append(.double(cutoff))
+        }
+        binds.append(.int(Int64(limit)))
         let sql = """
         SELECT m.Z_PK, m.ZSTANZAID, m.ZMESSAGEDATE, m.ZISFROMME, m.ZMESSAGETYPE,
                m.ZTEXT, m.ZPUSHNAME, cs.Z_PK, cs.ZPARTNERNAME, cs.ZSESSIONTYPE,
@@ -96,11 +130,11 @@ final class SourceDB {
         FROM ZWAMESSAGE m
         JOIN ZWACHATSESSION cs ON m.ZCHATSESSION = cs.Z_PK
         LEFT JOIN ZWAMEDIAITEM mi ON m.ZMEDIAITEM = mi.Z_PK
-        WHERE m.Z_PK > ? \(filter)
+        WHERE m.Z_PK > ? \(filter) \(dateFilter)
         ORDER BY m.Z_PK ASC
         LIMIT ?;
         """
-        try db.query(sql, bind: [.int(cursor), .int(Int64(limit))]) { r in
+        try db.query(sql, bind: binds) { r in
             guard let stanza = r.text(1), !stanza.isEmpty else { return }
             out.append(SourceMessage(
                 pk: r.int(0),

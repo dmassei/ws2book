@@ -159,6 +159,8 @@ final class EventsVM: ObservableObject {
     @Published var showPast = false      // historial corto (últimos 7 días)
     @Published var error: String?
     @Published var notice: String?
+    @Published var busy = false
+    @Published var status: String?       // progreso durante refresh
 
     /// Corte: por defecto "ahora" (solo próximos); con showPast, N días atrás
     /// (WS2BOOK_PAST_DAYS, default 7).
@@ -198,6 +200,34 @@ final class EventsVM: ObservableObject {
     }
 
     func setShowPast(_ on: Bool) { showPast = on; load() }
+
+    /// Actualizar = sincronizar + recargar. Escanea incrementalmente (desde el último
+    /// punto), extrae eventos de los candidatos nuevos y recarga la lista. Con progreso.
+    func refresh() {
+        guard !busy else { return }
+        busy = true; status = "Escaneando mensajes…"; error = nil; notice = nil
+        Task.detached {
+            do {
+                let svc = try Service()
+                let s = try svc.scanOnce()
+                await MainActor.run { self.status = "Analizando con IA…" }
+                let e = try svc.extractPending(limit: 200)
+                await MainActor.run {
+                    self.busy = false; self.status = nil
+                    self.load()
+                    self.notice = "\(s.saved) candidatos nuevos · \(e.events) eventos"
+                }
+            } catch {
+                await MainActor.run { self.busy = false; self.status = nil; self.error = "\(error)" }
+            }
+        }
+    }
+
+    /// Descarta un evento (persistente): no vuelve a aparecer en futuras corridas.
+    func dismiss(_ row: EventRow) {
+        do { try Store().dismissEvent(eventID: row.id); rows.removeAll { $0.id == row.id } }
+        catch { self.error = "\(error)" }
+    }
 
     func addToCalendar(_ row: EventRow) {
         notice = nil; error = nil

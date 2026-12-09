@@ -64,20 +64,83 @@ final class SourceDB {
         return out
     }
 
+    /// Fila cruda de contexto (con fecha para detectar ráfagas).
+    private struct RawCtx {
+        let pk: Int64; let date: Double; let isMe: Bool
+        let sender: String?; let text: String?; let type: Int64
+    }
+
+    /// SELECT con el nombre del remitente resuelto. En grupos, ZPUSHNAME del mensaje
+    /// trae un código, no un nombre; el nombre legible sale del contacto agendado
+    /// (ZWAGROUPMEMBER.ZCONTACTNAME) o del push name del perfil (ZWAPROFILEPUSHNAME,
+    /// unido por el JID del miembro). En chats 1:1 cae al nombre del partner.
+    private static let ctxSelect = """
+    SELECT m.Z_PK, m.ZMESSAGEDATE, m.ZISFROMME,
+           COALESCE(NULLIF(gm.ZCONTACTNAME,''), NULLIF(pp.ZPUSHNAME,''),
+                    NULLIF(gm.ZFIRSTNAME,''),
+                    CASE WHEN cs.ZSESSIONTYPE=0 THEN cs.ZPARTNERNAME ELSE '' END) AS sender,
+           m.ZTEXT, m.ZMESSAGETYPE
+    FROM ZWAMESSAGE m
+    JOIN ZWACHATSESSION cs ON m.ZCHATSESSION = cs.Z_PK
+    LEFT JOIN ZWAGROUPMEMBER gm ON m.ZGROUPMEMBER = gm.Z_PK
+    LEFT JOIN ZWAPROFILEPUSHNAME pp ON pp.ZJID = gm.ZMEMBERJID
+    """
+
     /// Mensajes de contexto alrededor de un mensaje (por su Z_PK), misma sesión.
-    /// Z_PK es global y no contiguo, así que se ordena por posición dentro de la sesión.
-    func contextMessages(aroundPK pk: Int64, before: Int = 8, after: Int = 2) throws -> [ContextMessage] {
-        var sess: Int64?
-        try db.query("SELECT ZCHATSESSION FROM ZWAMESSAGE WHERE Z_PK = ?;", bind: [.int(pk)]) { sess = $0.int(0) }
+    /// En vez de un N fijo, elige la VENTANA por ráfaga de conversación: camina hacia
+    /// atrás (y hacia adelante) hasta un salto de tiempo grande entre mensajes
+    /// consecutivos (= probable cambio de tema), con un piso mínimo para dar contexto
+    /// y un techo para no traer medio chat. El salto se regula con WS2BOOK_CONTEXT_GAP_MIN
+    /// (minutos, por defecto 180). Z_PK es global y no contiguo, así que se ordena por
+    /// posición dentro de la sesión.
+    func contextMessages(aroundPK pk: Int64, maxBefore: Int = 40, maxAfter: Int = 12) throws -> [ContextMessage] {
+        var sess: Int64?; var anchorDate = 0.0
+        try db.query("SELECT ZCHATSESSION, ZMESSAGEDATE FROM ZWAMESSAGE WHERE Z_PK = ?;", bind: [.int(pk)]) {
+            sess = $0.int(0); anchorDate = $0.double(1)
+        }
         guard let sess else { return [] }
 
-        let cols = "Z_PK, ZMESSAGEDATE, ZISFROMME, ZPUSHNAME, ZTEXT, ZMESSAGETYPE"
-        func make(_ r: Statement) -> ContextMessage {
+        let gapSeconds = (Double(ProcessInfo.processInfo.environment["WS2BOOK_CONTEXT_GAP_MIN"] ?? "") ?? 180) * 60
+        let minBefore = 3, minAfter = 1
+
+        func collect(_ sql: String, _ binds: [SQLiteValue]) throws -> [RawCtx] {
+            var out: [RawCtx] = []
+            try db.query(sql, bind: binds) { r in
+                out.append(RawCtx(pk: r.int(0), date: r.double(1), isMe: r.int(2) == 1,
+                                  sender: r.text(3), text: r.text(4), type: r.int(5)))
+            }
+            return out
+        }
+
+        // Pool hacia atrás (del más cercano al anchor al más lejano) y hacia adelante.
+        let prePool = try collect(
+            "\(SourceDB.ctxSelect) WHERE m.ZCHATSESSION=? AND m.Z_PK<? ORDER BY m.Z_PK DESC LIMIT ?;",
+            [.int(sess), .int(pk), .int(Int64(maxBefore))])
+        let postPool = try collect(
+            "\(SourceDB.ctxSelect) WHERE m.ZCHATSESSION=? AND m.Z_PK>? ORDER BY m.Z_PK ASC LIMIT ?;",
+            [.int(sess), .int(pk), .int(Int64(maxAfter))])
+
+        // Caminar hacia atrás: cortar en el primer salto grande pasado el piso.
+        var keptPre: [RawCtx] = []
+        var prev = anchorDate
+        for (idx, m) in prePool.enumerated() {
+            if idx >= minBefore && (prev - m.date) > gapSeconds { break }
+            keptPre.append(m); prev = m.date
+        }
+        // Caminar hacia adelante igual.
+        var keptPost: [RawCtx] = []
+        prev = anchorDate
+        for (idx, m) in postPool.enumerated() {
+            if idx >= minAfter && (m.date - prev) > gapSeconds { break }
+            keptPost.append(m); prev = m.date
+        }
+
+        func make(_ m: RawCtx) -> ContextMessage {
             let f = DateFormatter(); f.locale = Locale(identifier: "es_AR"); f.dateFormat = "d MMM HH:mm"
             let body: String
-            if let t = r.text(4), !t.isEmpty { body = t }
+            if let t = m.text, !t.isEmpty { body = t }
             else {
-                switch r.int(5) {
+                switch m.type {
                 case 1: body = "🖼️ [imagen]"
                 case 2: body = "🎞️ [video]"
                 case 3: body = "🎤 [audio]"
@@ -86,22 +149,22 @@ final class SourceDB {
                 default: body = "[sin texto]"
                 }
             }
-            let isMe = r.int(2) == 1
             return ContextMessage(
-                id: r.int(0),
-                timeDisplay: f.string(from: date(fromCoreData: r.double(1))),
-                isFromMe: isMe,
-                sender: isMe ? "Yo" : (r.text(3) ?? ""),
+                id: m.pk,
+                timeDisplay: f.string(from: date(fromCoreData: m.date)),
+                isFromMe: m.isMe,
+                sender: m.isMe ? "Yo" : (m.sender ?? ""),
                 text: body,
-                isAnchor: r.int(0) == pk)
+                isAnchor: m.pk == pk)
         }
 
-        var pre: [ContextMessage] = []
-        try db.query("SELECT \(cols) FROM ZWAMESSAGE WHERE ZCHATSESSION=? AND Z_PK<? ORDER BY Z_PK DESC LIMIT ?;",
-                     bind: [.int(sess), .int(pk), .int(Int64(before))]) { pre.append(make($0)) }
-        var out = Array(pre.reversed())
-        try db.query("SELECT \(cols) FROM ZWAMESSAGE WHERE ZCHATSESSION=? AND Z_PK>=? ORDER BY Z_PK ASC LIMIT ?;",
-                     bind: [.int(sess), .int(pk), .int(Int64(after + 1))]) { out.append(make($0)) }
+        // Orden cronológico: pre (lejano→cercano) + anchor + post.
+        var out = keptPre.reversed().map(make)
+        try db.query("\(SourceDB.ctxSelect) WHERE m.Z_PK=?;", bind: [.int(pk)]) {
+            out.append(make(RawCtx(pk: $0.int(0), date: $0.double(1), isMe: $0.int(2) == 1,
+                                   sender: $0.text(3), text: $0.text(4), type: $0.int(5))))
+        }
+        out.append(contentsOf: keptPost.map(make))
         return out
     }
 
@@ -123,13 +186,21 @@ final class SourceDB {
             binds.append(.double(cutoff))
         }
         binds.append(.int(Int64(limit)))
+        // El remitente se resuelve como en el contexto: en grupos ZPUSHNAME del mensaje
+        // es un código, el nombre legible sale del contacto o del push name del perfil.
         let sql = """
         SELECT m.Z_PK, m.ZSTANZAID, m.ZMESSAGEDATE, m.ZISFROMME, m.ZMESSAGETYPE,
-               m.ZTEXT, m.ZPUSHNAME, cs.Z_PK, cs.ZPARTNERNAME, cs.ZSESSIONTYPE,
+               m.ZTEXT,
+               COALESCE(NULLIF(gm.ZCONTACTNAME,''), NULLIF(pp.ZPUSHNAME,''),
+                        NULLIF(gm.ZFIRSTNAME,''),
+                        CASE WHEN cs.ZSESSIONTYPE=0 THEN cs.ZPARTNERNAME ELSE '' END) AS sender,
+               cs.Z_PK, cs.ZPARTNERNAME, cs.ZSESSIONTYPE,
                mi.ZMEDIALOCALPATH
         FROM ZWAMESSAGE m
         JOIN ZWACHATSESSION cs ON m.ZCHATSESSION = cs.Z_PK
         LEFT JOIN ZWAMEDIAITEM mi ON m.ZMEDIAITEM = mi.Z_PK
+        LEFT JOIN ZWAGROUPMEMBER gm ON m.ZGROUPMEMBER = gm.Z_PK
+        LEFT JOIN ZWAPROFILEPUSHNAME pp ON pp.ZJID = gm.ZMEMBERJID
         WHERE m.Z_PK > ? \(filter) \(dateFilter)
         ORDER BY m.Z_PK ASC
         LIMIT ?;

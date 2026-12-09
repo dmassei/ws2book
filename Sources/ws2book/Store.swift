@@ -94,14 +94,14 @@ final class Store {
             st.bindAll([ns.map { SQLiteValue.text($0) } ?? .null,
                         ne.map { SQLiteValue.text($0) } ?? .null,
                         .int(row.id)])
-            try? st.step()
+            _ = try? st.step()
             st.finalize()
         }
 
         if let st = try? db.prepare(
             "INSERT INTO ingest_state(key,value) VALUES('repair_years_v1','1') " +
             "ON CONFLICT(key) DO UPDATE SET value='1';") {
-            try? st.step()
+            _ = try? st.step()
             st.finalize()
         }
     }

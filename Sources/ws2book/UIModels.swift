@@ -75,10 +75,12 @@ final class ContextVM: ObservableObject {
             do {
                 let client = try LLMProvider.make()
                 let sys = """
-                Resumís conversaciones de WhatsApp en español rioplatense. Te paso la charla \
-                alrededor de un evento (el mensaje del evento va marcado con »). En 1-2 frases \
-                explicá de qué se trata el evento y su contexto, para ayudar a decidir si es un \
-                evento real para agendar o ruido. Respondé SOLO JSON: {"resumen":"..."}.
+                Resumís conversaciones de WhatsApp en español rioplatense. Te paso el hilo de \
+                charla de un tema (recortado para que arranque donde empieza el tema); el \
+                mensaje del evento va marcado con ». En 1-2 frases explicá de qué se trata el \
+                evento, con fecha/hora/lugar si surgen, y si está confirmado o es tentativo, \
+                para ayudar a decidir si es un evento real para agendar o ruido. \
+                Respondé SOLO JSON: {"resumen":"..."}.
                 """
                 let user = "Evento: \(anchor)\n\nConversación:\n\(lines)"
                 let raw = try client.complete(system: sys, user: user)

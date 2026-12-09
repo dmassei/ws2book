@@ -39,25 +39,44 @@ enum CalendarService {
         if !granted { throw CalError.denied }
     }
 
-    /// Agrega un evento desde fechas ya resueltas (usado por el diálogo de edición).
-    static func addEvent(title: String?, start: Date, end: Date?, location: String?) async throws {
+    /// Agrega un evento desde fechas ya resueltas. `key` es un id estable (stanza del
+    /// mensaje): se graba como marca en el evento y se usa para no duplicar, incluso si
+    /// se reseteó la base propia o se reinstaló. Devuelve true si ya existía (no duplicó).
+    @discardableResult
+    static func addEvent(title: String?, start: Date, end: Date?, location: String?,
+                         key: String) async throws -> Bool {
         let store = EKEventStore()
         try await requestAccess(store)
         guard let cal = store.defaultCalendarForNewEvents else { throw CalError.noCalendar }
+
+        let marker = "ws2book:\(key)"
+        // ¿ya existe un evento con esta marca cerca de la fecha?
+        if !key.isEmpty {
+            let from = start.addingTimeInterval(-2 * 86_400)
+            let to = (end ?? start).addingTimeInterval(2 * 86_400)
+            let pred = store.predicateForEvents(withStart: from, end: to, calendars: nil)
+            if store.events(matching: pred).contains(where: { $0.url?.absoluteString == marker }) {
+                return true   // ya agendado antes
+            }
+        }
 
         let ev = EKEvent(eventStore: store)
         ev.title = (title?.isEmpty == false ? title! : "Evento (WhatsApp)")
         ev.startDate = start
         ev.endDate = end ?? start.addingTimeInterval(3600)
         ev.location = location
+        if !key.isEmpty { ev.url = URL(string: marker) }   // marca para dedup
         ev.calendar = cal
         try store.save(ev, span: .thisEvent)
+        return false
     }
 
     /// Agrega un evento desde strings ISO. endISO opcional (si falta, dura 1 hora).
-    static func addEvent(title: String?, startISO: String?, endISO: String?, location: String?) async throws {
+    @discardableResult
+    static func addEvent(title: String?, startISO: String?, endISO: String?, location: String?,
+                         key: String) async throws -> Bool {
         guard let start = parse(startISO) else { throw CalError.badDate }
-        try await addEvent(title: title, start: start, end: parse(endISO), location: location)
+        return try await addEvent(title: title, start: start, end: parse(endISO), location: location, key: key)
     }
 
     /// Parseo público para prefills de la UI.

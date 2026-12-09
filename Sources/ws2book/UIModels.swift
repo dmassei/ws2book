@@ -108,6 +108,7 @@ struct EventRow: Identifiable {
     let chat: String
     let sender: String?
     let sourcePK: Int64
+    let stanzaID: String
     let msgDateISO: String?
     let source: String?
     let confidence: Double
@@ -187,6 +188,7 @@ final class EventsVM: ObservableObject {
                     chat: s(r["chat"]) ?? "",
                     sender: s(r["sender"]),
                     sourcePK: i(r["source_pk"]),
+                    stanzaID: s(r["stanza_id"]) ?? "",
                     msgDateISO: s(r["fecha_mensaje"]),
                     source: s(r["source"]),
                     confidence: d(r["confidence"]),
@@ -233,11 +235,13 @@ final class EventsVM: ObservableObject {
         notice = nil; error = nil
         Task {
             do {
-                try await CalendarService.addEvent(title: row.scheduleTitle, startISO: row.startISO,
-                                                   endISO: row.endISO, location: row.location)
+                let existed = try await CalendarService.addEvent(
+                    title: row.scheduleTitle, startISO: row.startISO,
+                    endISO: row.endISO, location: row.location, key: row.stanzaID)
                 try Store().markAddedToCalendar(eventID: row.id)
                 if let idx = rows.firstIndex(where: { $0.id == row.id }) { rows[idx].addedToCalendar = true }
-                notice = "Agregado al Calendario: \(row.scheduleTitle)"
+                notice = existed ? "Ya estaba en el Calendario: \(row.scheduleTitle)"
+                                 : "Agregado al Calendario: \(row.scheduleTitle)"
             } catch { self.error = "Calendario: \(error)" }
         }
     }
@@ -247,10 +251,13 @@ final class EventsVM: ObservableObject {
         notice = nil; error = nil
         Task {
             do {
-                try await CalendarService.addEvent(title: title, start: start, end: end, location: location)
+                let key = rows.first(where: { $0.id == id })?.stanzaID ?? ""
+                let existed = try await CalendarService.addEvent(
+                    title: title, start: start, end: end, location: location, key: key)
                 try Store().markAddedToCalendar(eventID: id)
                 if let idx = rows.firstIndex(where: { $0.id == id }) { rows[idx].addedToCalendar = true }
-                notice = "Agregado al Calendario: \(title)"
+                notice = existed ? "Ya estaba en el Calendario: \(title)"
+                                 : "Agregado al Calendario: \(title)"
             } catch { self.error = "Calendario: \(error)" }
         }
     }

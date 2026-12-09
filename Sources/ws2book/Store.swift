@@ -227,7 +227,7 @@ final class Store {
     /// Lista eventos extraídos, opcionalmente desde una fecha ISO (por starts_at).
     func listEvents(since: String?, limit: Int) throws -> [[String: Any]] {
         var sql = """
-        SELECT e.id, m.chat, m.is_group, m.date AS fecha_mensaje, m.sender, m.source_pk,
+        SELECT e.id, m.chat, m.is_group, m.date AS fecha_mensaje, m.sender, m.source_pk, m.stanza_id,
                e.title, e.starts_at, e.ends_at, e.location, e.confidence, e.source,
                e.approved, e.added_to_calendar, m.media_path,
                m.text AS texto_msg, m.ocr_text AS ocr,

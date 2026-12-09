@@ -185,13 +185,16 @@ final class Store {
     struct PendingMessage { let id: Int64; let text: String; let date: Date }
 
     /// Mensajes importantes que todavía no pasaron por el extractor, con texto utilizable.
+    /// Orden por FECHA del mensaje (desc): lo más reciente primero, que es lo más
+    /// probable que contenga eventos próximos. Antes era por id (orden de inserción),
+    /// lo que podía sepultar un evento reciente detrás de backfill de otros chats.
     func pendingForExtraction(limit: Int) throws -> [PendingMessage] {
         var out: [PendingMessage] = []
         let sql = """
         SELECT id, date, COALESCE(NULLIF(text,''), ocr_text) AS body
         FROM messages
         WHERE extracted = 0 AND body IS NOT NULL AND body <> ''
-        ORDER BY id DESC
+        ORDER BY date DESC
         LIMIT ?;
         """
         try db.query(sql, bind: [.int(Int64(limit))]) { r in
@@ -200,6 +203,17 @@ final class Store {
             out.append(PendingMessage(id: r.int(0), text: body, date: date))
         }
         return out
+    }
+
+    /// Cantidad de candidatos que todavía esperan al extractor (para progreso de UI).
+    func pendingCount() throws -> Int {
+        var n = 0
+        try db.query("""
+        SELECT COUNT(*) FROM messages
+        WHERE extracted = 0 AND COALESCE(NULLIF(text,''), ocr_text) IS NOT NULL
+          AND COALESCE(NULLIF(text,''), ocr_text) <> '';
+        """) { n = Int($0.int(0)) }
+        return n
     }
 
     func markExtracted(_ id: Int64) throws {

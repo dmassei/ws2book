@@ -204,7 +204,9 @@ final class EventsVM: ObservableObject {
     func setShowPast(_ on: Bool) { showPast = on; load() }
 
     /// Actualizar = sincronizar + recargar. Escanea incrementalmente (desde el último
-    /// punto), extrae eventos de los candidatos nuevos y recarga la lista. Con progreso.
+    /// punto) y luego DRENA toda la cola de candidatos pendientes con el LLM (por lotes,
+    /// de lo más reciente a lo más viejo), recargando la lista a medida que aparecen
+    /// eventos. Así un evento próximo no queda atrás de un backlog de otros chats.
     func refresh() {
         guard !busy else { return }
         busy = true; status = "Escaneando mensajes…"; error = nil; notice = nil
@@ -212,15 +214,33 @@ final class EventsVM: ObservableObject {
             do {
                 let svc = try Service()
                 let s = try svc.scanOnce()
-                await MainActor.run { self.status = "Analizando con IA…" }
-                let e = try svc.extractPending(limit: 200)
+
+                // Total a analizar en esta corrida (incluye lo que ya estaba pendiente).
+                var remaining = (try? Store().pendingCount()) ?? 0
+                var totalEvents = 0
+                let batch = 40
+                while remaining > 0 {
+                    let done = totalEvents  // para no recalcular
+                    await MainActor.run {
+                        self.status = "Analizando con IA… (\(done) eventos · quedan \(remaining))"
+                    }
+                    let e = try svc.extractPending(limit: batch)
+                    if e.processed == 0 { break }   // nada más que procesar
+                    totalEvents += e.events
+                    remaining = (try? Store().pendingCount()) ?? 0
+                    // Recarga incremental: los eventos nuevos van apareciendo.
+                    await MainActor.run { self.load() }
+                }
+
+                let evFound = totalEvents
+                let saved = s.saved
                 await MainActor.run {
                     self.busy = false; self.status = nil
                     self.load()
-                    self.notice = "\(s.saved) candidatos nuevos · \(e.events) eventos"
+                    self.notice = "\(saved) candidatos nuevos · \(evFound) eventos"
                 }
             } catch {
-                await MainActor.run { self.busy = false; self.status = nil; self.error = "\(error)" }
+                await MainActor.run { self.busy = false; self.status = nil; self.load(); self.error = "\(error)" }
             }
         }
     }

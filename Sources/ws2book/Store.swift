@@ -65,6 +65,45 @@ final class Store {
         try? db.exec("ALTER TABLE events ADD COLUMN approved INTEGER NOT NULL DEFAULT 0;")
         try? db.exec("ALTER TABLE events ADD COLUMN added_to_calendar INTEGER NOT NULL DEFAULT 0;")
         try? db.exec("ALTER TABLE events ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;")
+        repairInflatedYearsOnce()
+    }
+
+    /// Reparación única: eventos ya guardados con el año inflado por el LLM
+    /// (p. ej. evento ~un año después del mensaje). Se corre una sola vez por base
+    /// (flag en ingest_state); los eventos nuevos ya se corrigen al extraer.
+    private func repairInflatedYearsOnce() {
+        var done = false
+        try? db.query("SELECT value FROM ingest_state WHERE key='repair_years_v1';") { _ in done = true }
+        if done { return }
+
+        struct Row { let id: Int64; let s: String; let e: String?; let msg: String }
+        var rows: [Row] = []
+        try? db.query("""
+        SELECT e.id, e.starts_at, e.ends_at, m.date
+        FROM events e JOIN messages m ON e.message_id = m.id
+        WHERE e.starts_at IS NOT NULL AND e.starts_at <> '';
+        """) { r in
+            rows.append(Row(id: r.int(0), s: r.text(1) ?? "", e: r.text(2), msg: r.text(3) ?? ""))
+        }
+
+        for row in rows {
+            guard let msgDate = EventDate.parse(row.msg) else { continue }
+            let (ns, ne) = EventDate.correctYear(startISO: row.s, endISO: row.e, messageDate: msgDate)
+            guard ns != row.s, let st = try? db.prepare(
+                "UPDATE events SET starts_at=?, ends_at=? WHERE id=?;") else { continue }
+            st.bindAll([ns.map { SQLiteValue.text($0) } ?? .null,
+                        ne.map { SQLiteValue.text($0) } ?? .null,
+                        .int(row.id)])
+            try? st.step()
+            st.finalize()
+        }
+
+        if let st = try? db.prepare(
+            "INSERT INTO ingest_state(key,value) VALUES('repair_years_v1','1') " +
+            "ON CONFLICT(key) DO UPDATE SET value='1';") {
+            try? st.step()
+            st.finalize()
+        }
     }
 
     // MARK: - Estado de aprobación (UI)

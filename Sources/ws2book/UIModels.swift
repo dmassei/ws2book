@@ -117,6 +117,18 @@ struct EventRow: Identifiable {
     let mediaPath: String?     // ruta relativa del adjunto (flyer), si aplica
     var approved: Bool
     var addedToCalendar: Bool
+    // Duplicados colapsados: cuántas copias más hay (mismo evento en otros chats) y dónde.
+    var duplicateCount: Int = 0
+    var alsoInChats: [String] = []
+
+    /// Texto "también en …" cuando este evento llegó por varios chats.
+    var duplicatesText: String? {
+        guard duplicateCount > 0 else { return nil }
+        if alsoInChats.isEmpty { return "También en otros \(duplicateCount) mensajes" }
+        let shown = alsoInChats.prefix(2).joined(separator: ", ")
+        let extra = alsoInChats.count > 2 ? " +\(alsoInChats.count - 2)" : ""
+        return "También en: \(shown)\(extra)"
+    }
 
     private static func fmt(_ iso: String?, _ pattern: String) -> String? {
         guard let iso else { return nil }
@@ -158,6 +170,7 @@ struct EventRow: Identifiable {
 final class EventsVM: ObservableObject {
     @Published var rows: [EventRow] = []
     @Published var showPast = false      // historial corto (últimos 7 días)
+    @Published var hideScheduled = false // ocultar los que ya están en el Calendario
     @Published var error: String?
     @Published var notice: String?
     @Published var busy = false
@@ -178,7 +191,7 @@ final class EventsVM: ObservableObject {
         error = nil
         do {
             let store = try Store()
-            rows = try store.listEvents(since: sinceISO, limit: 500).map { r in
+            var all = try store.listEvents(since: sinceISO, limit: 500).map { r in
                 EventRow(
                     id: i(r["id"]),
                     title: s(r["title"]) ?? "(sin título)",
@@ -198,10 +211,67 @@ final class EventsVM: ObservableObject {
                     approved: i(r["approved"]) == 1,
                     addedToCalendar: i(r["added_to_calendar"]) == 1)
             }
+            all = EventsVM.collapseDuplicates(all)
+            if hideScheduled { all.removeAll { $0.addedToCalendar } }
+            rows = all
         } catch { self.error = "\(error)" }
     }
 
     func setShowPast(_ on: Bool) { showPast = on; load() }
+    func setHideScheduled(_ on: Bool) { hideScheduled = on; load() }
+
+    // MARK: - Dedupe (mismo evento llegado por varios chats)
+
+    /// Colapsa eventos que son el mismo (título normalizado + mismo día de inicio).
+    /// Representante: el que ya esté agendado, si no el de mayor confianza. Los demás
+    /// se resumen en `duplicateCount` / `alsoInChats`. Conserva el orden de entrada
+    /// (que viene por fecha de inicio ascendente).
+    static func collapseDuplicates(_ events: [EventRow]) -> [EventRow] {
+        var groups: [String: [EventRow]] = [:]
+        var order: [String] = []
+        for e in events {
+            let key = dedupKey(e) ?? "uniq:\(e.id)"
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(e)
+        }
+        var out: [EventRow] = []
+        for key in order {
+            let g = groups[key]!
+            if g.count == 1 { out.append(g[0]); continue }
+            let sorted = g.sorted { a, b in
+                if a.addedToCalendar != b.addedToCalendar { return a.addedToCalendar }
+                if a.confidence != b.confidence { return a.confidence > b.confidence }
+                return a.id < b.id
+            }
+            var rep = sorted[0]
+            var chats: [String] = []
+            for o in sorted.dropFirst() where !o.chat.isEmpty && o.chat != rep.chat && !chats.contains(o.chat) {
+                chats.append(o.chat)
+            }
+            rep.duplicateCount = g.count - 1
+            rep.alsoInChats = chats
+            out.append(rep)
+        }
+        return out
+    }
+
+    /// Clave de deduplicación: título normalizado + día de inicio. nil si no hay fecha
+    /// o título (esos no se agrupan, para no fusionar cosas distintas sin señal).
+    private static func dedupKey(_ e: EventRow) -> String? {
+        guard let iso = e.startISO, let day = iso.split(separator: "T").first else { return nil }
+        let t = normalizeTitle(e.title)
+        guard !t.isEmpty else { return nil }
+        return "\(t)|\(day)"
+    }
+
+    private static func normalizeTitle(_ s: String) -> String {
+        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                               locale: Locale(identifier: "es"))
+        let scalars = folded.unicodeScalars.map {
+            CharacterSet.alphanumerics.contains($0) ? Character($0) : " "
+        }
+        return String(scalars).split(separator: " ").joined(separator: " ")
+    }
 
     /// Actualizar = sincronizar + recargar. Escanea incrementalmente (desde el último
     /// punto) y luego DRENA toda la cola de candidatos pendientes con el LLM (por lotes,
@@ -259,7 +329,11 @@ final class EventsVM: ObservableObject {
                     title: row.scheduleTitle, startISO: row.startISO,
                     endISO: row.endISO, location: row.location, key: row.stanzaID)
                 try Store().markAddedToCalendar(eventID: row.id)
-                if let idx = rows.firstIndex(where: { $0.id == row.id }) { rows[idx].addedToCalendar = true }
+                if hideScheduled {
+                    rows.removeAll { $0.id == row.id }
+                } else if let idx = rows.firstIndex(where: { $0.id == row.id }) {
+                    rows[idx].addedToCalendar = true
+                }
                 notice = existed ? "Ya estaba en el Calendario: \(row.scheduleTitle)"
                                  : "Agregado al Calendario: \(row.scheduleTitle)"
             } catch { self.error = "Calendario: \(error)" }
@@ -275,7 +349,11 @@ final class EventsVM: ObservableObject {
                 let existed = try await CalendarService.addEvent(
                     title: title, start: start, end: end, location: location, key: key)
                 try Store().markAddedToCalendar(eventID: id)
-                if let idx = rows.firstIndex(where: { $0.id == id }) { rows[idx].addedToCalendar = true }
+                if hideScheduled {
+                    rows.removeAll { $0.id == id }
+                } else if let idx = rows.firstIndex(where: { $0.id == id }) {
+                    rows[idx].addedToCalendar = true
+                }
                 notice = existed ? "Ya estaba en el Calendario: \(title)"
                                  : "Agregado al Calendario: \(title)"
             } catch { self.error = "Calendario: \(error)" }

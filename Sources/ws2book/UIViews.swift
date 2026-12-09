@@ -154,6 +154,10 @@ struct EventsListView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Toggle("Ocultar agendados", isOn: Binding(
+                    get: { vm.hideScheduled }, set: { vm.setHideScheduled($0) }))
+                    .toggleStyle(.switch).font(.caption)
+                    .help("Ocultar los eventos que ya agregaste al Calendario")
                 Toggle("Pasados", isOn: Binding(
                     get: { vm.showPast }, set: { vm.setShowPast($0) }))
                     .toggleStyle(.switch).font(.caption)
@@ -220,6 +224,11 @@ private struct EventRowView: View {
             }
             Label(row.originText, systemImage: row.isFromImage ? "photo.on.rectangle" : "text.bubble")
                 .font(.caption).foregroundStyle(.tertiary)
+            if let dup = row.duplicatesText {
+                Label(dup, systemImage: "square.on.square")
+                    .font(.caption2).foregroundStyle(.orange)
+                    .help("El mismo evento llegó por varios chats; se muestra una sola vez")
+            }
 
             HStack(spacing: 10) {
                 Spacer()

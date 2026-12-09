@@ -82,10 +82,13 @@ struct LLMEventExtractor: EventExtractor {
             guard let v = obj[k] as? String, !v.isEmpty else { return nil }
             return v
         }
+        // Corregir el "+1 año" que a veces mete el modelo al resolver fechas relativas.
+        let (start, end) = EventDate.correctYear(
+            startISO: str("starts_at"), endISO: str("ends_at"), messageDate: now)
         return ExtractedEvent(
             title: str("title"),
-            startsAt: str("starts_at"),
-            endsAt: str("ends_at"),
+            startsAt: start,
+            endsAt: end,
             location: str("location"),
             confidence: confidence,
             source: "llm"

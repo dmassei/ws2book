@@ -61,7 +61,7 @@ enum CalendarService {
         }
 
         let ev = EKEvent(eventStore: store)
-        ev.title = (title?.isEmpty == false ? title! : "Evento (WhatsApp)")
+        ev.title = (title?.isEmpty == false ? title! : Loc.t("Event (WhatsApp)", "Evento (WhatsApp)"))
         ev.startDate = start
         ev.endDate = end ?? start.addingTimeInterval(3600)
         ev.location = location

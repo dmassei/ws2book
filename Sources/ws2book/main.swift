@@ -29,10 +29,18 @@ func usage() {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-// Si se abre como .app (doble clic), sin argumentos, arrancar la UI.
+// Si se abre como .app (doble clic), arrancar la UI. Ignorar flags que inyecta el
+// sistema al lanzar (p. ej. -AppleLanguages, -NSDocumentRevisionsDebugMode): no son
+// comandos, así que no deben caer en la ayuda y dejar la app sin abrir.
 let inAppBundle = Bundle.main.bundlePath.hasSuffix(".app")
     || Bundle.main.bundlePath.contains(".app/Contents/")
-let cmd = args.first ?? (inAppBundle ? "ui" : "help")
+let firstCmd = args.first
+let cmd: String
+if let firstCmd, !firstCmd.hasPrefix("-") {
+    cmd = firstCmd
+} else {
+    cmd = inAppBundle ? "ui" : "help"
+}
 
 do {
     switch cmd {

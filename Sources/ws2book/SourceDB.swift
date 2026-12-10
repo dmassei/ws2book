@@ -11,6 +11,16 @@ final class SourceDB {
         try? db.exec("PRAGMA query_only = ON;")
     }
 
+    /// ¿Se puede leer realmente la base de WhatsApp? Sin Full Disk Access el open
+    /// puede pasar pero la primera lectura falla (TCC), así que probamos una lectura
+    /// mínima. Sirve para avisarle al usuario en la UI en vez de mostrar todo vacío.
+    static func isAccessible() -> Bool {
+        guard let src = try? SourceDB() else { return false }
+        var ok = false
+        try? src.db.query("SELECT name FROM sqlite_master LIMIT 1;") { _ in ok = true }
+        return ok
+    }
+
     private func date(fromCoreData v: Double) -> Date {
         Date(timeIntervalSince1970: v + Paths.coreDataEpochOffset)
     }
@@ -136,24 +146,24 @@ final class SourceDB {
         }
 
         func make(_ m: RawCtx) -> ContextMessage {
-            let f = DateFormatter(); f.locale = Locale(identifier: "es_AR"); f.dateFormat = "d MMM HH:mm"
+            let f = DateFormatter(); f.locale = Loc.displayLocale; f.dateFormat = "d MMM HH:mm"
             let body: String
             if let t = m.text, !t.isEmpty { body = t }
             else {
                 switch m.type {
-                case 1: body = "🖼️ [imagen]"
-                case 2: body = "🎞️ [video]"
-                case 3: body = "🎤 [audio]"
-                case 8: body = "📎 [documento]"
-                case 15: body = "[sticker]"
-                default: body = "[sin texto]"
+                case 1: body = Loc.t("🖼️ [image]", "🖼️ [imagen]")
+                case 2: body = Loc.t("🎞️ [video]", "🎞️ [video]")
+                case 3: body = Loc.t("🎤 [audio]", "🎤 [audio]")
+                case 8: body = Loc.t("📎 [document]", "📎 [documento]")
+                case 15: body = Loc.t("[sticker]", "[sticker]")
+                default: body = Loc.t("[no text]", "[sin texto]")
                 }
             }
             return ContextMessage(
                 id: m.pk,
                 timeDisplay: f.string(from: date(fromCoreData: m.date)),
                 isFromMe: m.isMe,
-                sender: m.isMe ? "Yo" : (m.sender ?? ""),
+                sender: m.isMe ? Loc.t("Me", "Yo") : (m.sender ?? ""),
                 text: body,
                 isAnchor: m.pk == pk)
         }

@@ -3,34 +3,82 @@ import SwiftUI
 /// Vista única de 3 paneles: whitelist (izq) · eventos (centro) · flyer/detalle (der).
 struct ContentView: View {
     @StateObject private var eventsVM = EventsVM()
+    @StateObject private var perms = PermissionsVM()
     @State private var selectedID: Int64?
     @State private var editingRow: EventRow?
 
     private var selectedRow: EventRow? { eventsVM.rows.first { $0.id == selectedID } }
 
     var body: some View {
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                ChatsView()
-                    .frame(width: geo.size.width * 0.27)
-                Divider()
-                EventsListView(vm: eventsVM, selectedID: $selectedID,
-                               onEdit: { editingRow = $0 })
-                    .frame(width: geo.size.width * 0.40)
-                Divider()
-                FlyerDetailView(row: selectedRow,
-                                onCalendar: { if let r = selectedRow { eventsVM.addToCalendar(r) } },
-                                onEdit: { if let r = selectedRow { editingRow = r } },
-                                onDismiss: { if let r = selectedRow { eventsVM.dismiss(r); selectedID = nil } })
+        VStack(spacing: 0) {
+            if perms.needsDiskAccess {
+                PermissionBanner(
+                    icon: "externaldrive.badge.exclamationmark",
+                    text: Loc.t("ws2book needs Full Disk Access to read your WhatsApp chats. "
+                            + "Grant it, reopen the app, and tap Retry.",
+                        "ws2book necesita Acceso total al disco para leer tus chats de WhatsApp. "
+                            + "Activalo, volvé a abrir la app y tocá Reintentar."),
+                    primaryTitle: Loc.t("Open Settings", "Abrir Ajustes"), primary: { perms.openDiskAccessSettings() },
+                    secondaryTitle: Loc.t("Retry", "Reintentar"), secondary: { perms.check() })
+            }
+            if perms.calendarDenied {
+                PermissionBanner(
+                    icon: "calendar.badge.exclamationmark",
+                    text: Loc.t("Calendar access is denied, so events can't be scheduled.",
+                        "El acceso al Calendario está denegado, así que no se pueden agendar eventos."),
+                    primaryTitle: Loc.t("Open Settings", "Abrir Ajustes"), primary: { perms.openCalendarSettings() },
+                    secondaryTitle: nil, secondary: nil)
+            }
+            GeometryReader { geo in
+                HStack(spacing: 0) {
+                    ChatsView()
+                        .frame(width: geo.size.width * 0.27)
+                    Divider()
+                    EventsListView(vm: eventsVM, selectedID: $selectedID,
+                                   onEdit: { editingRow = $0 })
+                        .frame(width: geo.size.width * 0.40)
+                    Divider()
+                    FlyerDetailView(row: selectedRow,
+                                    onCalendar: { if let r = selectedRow { eventsVM.addToCalendar(r) } },
+                                    onEdit: { if let r = selectedRow { editingRow = r } },
+                                    onDismiss: { if let r = selectedRow { eventsVM.dismiss(r); selectedID = nil } })
+                }
             }
         }
         .frame(minWidth: 1060, minHeight: 600)
+        .onAppear { perms.check() }
         .sheet(item: $editingRow) { row in
             EventEditView(row: row) { title, start, end, location in
                 eventsVM.addToCalendarEdited(id: row.id, title: title, start: start, end: end, location: location)
                 editingRow = nil
             }
         }
+    }
+}
+
+/// Aviso prominente de permiso faltante, con acción para abrir Ajustes del sistema.
+private struct PermissionBanner: View {
+    let icon: String
+    let text: String
+    let primaryTitle: String
+    let primary: () -> Void
+    let secondaryTitle: String?
+    let secondary: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(.title3).foregroundStyle(.orange)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let secondaryTitle, let secondary {
+                Button(secondaryTitle, action: secondary).controlSize(.small)
+            }
+            Button(primaryTitle, action: primary)
+                .controlSize(.small).buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Color.orange.opacity(0.12))
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 
@@ -46,11 +94,11 @@ struct ChatsView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Lista blanca").font(.title3.bold())
-                    Text("\(selected.count) seleccionados").font(.caption).foregroundStyle(.secondary)
+                    Text(Loc.t("Whitelist", "Lista blanca")).font(.title3.bold())
+                    Text(Loc.t("\(selected.count) selected", "\(selected.count) seleccionados")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { showingPicker = true } label: { Label("Editar", systemImage: "slider.horizontal.3") }
+                Button { showingPicker = true } label: { Label(Loc.t("Edit", "Editar"), systemImage: "slider.horizontal.3") }
                     .controlSize(.small)
             }
             .padding(.horizontal).padding(.top)
@@ -61,8 +109,8 @@ struct ChatsView: View {
                 VStack(spacing: 6) {
                     Image(systemName: "person.crop.circle.badge.plus")
                         .font(.largeTitle).foregroundStyle(.secondary)
-                    Text("Sin chats en la lista").font(.callout).foregroundStyle(.secondary)
-                    Text("Tocá Editar para elegir").font(.caption).foregroundStyle(.tertiary)
+                    Text(Loc.t("No chats in the list", "Sin chats en la lista")).font(.callout).foregroundStyle(.secondary)
+                    Text(Loc.t("Tap Edit to choose", "Tocá Editar para elegir")).font(.caption).foregroundStyle(.tertiary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity).padding()
             } else {
@@ -76,7 +124,7 @@ struct ChatsView: View {
                         Button { vm.setSelected(row.id, false) } label: {
                             Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.borderless).help("Quitar de la lista")
+                        .buttonStyle(.borderless).help(Loc.t("Remove from the list", "Quitar de la lista"))
                     }
                 }
                 .listStyle(.inset)
@@ -101,14 +149,15 @@ private struct ChatPickerView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Elegir chats").font(.headline)
+                Text(Loc.t("Choose chats", "Elegir chats")).font(.headline)
                 Spacer()
-                Text("\(vm.rows.filter { $0.selected }.count) seleccionados")
+                Text(Loc.t("\(vm.rows.filter { $0.selected }.count) selected",
+                           "\(vm.rows.filter { $0.selected }.count) seleccionados"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding()
 
-            TextField("Filtrar…", text: $filter)
+            TextField(Loc.t("Filter…", "Filtrar…"), text: $filter)
                 .textFieldStyle(.roundedBorder).padding(.horizontal)
 
             List {
@@ -129,7 +178,7 @@ private struct ChatPickerView: View {
 
             HStack {
                 Spacer()
-                Button("Listo") { vm.save(); dismiss() }
+                Button(Loc.t("Done", "Listo")) { vm.save(); dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding()
@@ -149,25 +198,25 @@ struct EventsListView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Eventos").font(.title3.bold())
-                    Text("\(vm.rows.count) \(vm.showPast ? "(incluye últimos 7 días)" : "próximos")")
+                    Text(Loc.t("Events", "Eventos")).font(.title3.bold())
+                    Text("\(vm.rows.count) \(vm.showPast ? Loc.t("(incl. last 7 days)", "(incluye últimos 7 días)") : Loc.t("upcoming", "próximos"))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Toggle("Ocultar agendados", isOn: Binding(
+                Toggle(Loc.t("Hide scheduled", "Ocultar agendados"), isOn: Binding(
                     get: { vm.hideScheduled }, set: { vm.setHideScheduled($0) }))
                     .toggleStyle(.switch).font(.caption)
-                    .help("Ocultar los eventos que ya agregaste al Calendario")
-                Toggle("Pasados", isOn: Binding(
+                    .help(Loc.t("Hide events already added to Calendar", "Ocultar los eventos que ya agregaste al Calendario"))
+                Toggle(Loc.t("Past", "Pasados"), isOn: Binding(
                     get: { vm.showPast }, set: { vm.setShowPast($0) }))
                     .toggleStyle(.switch).font(.caption)
-                    .help("Mostrar también eventos recientes del pasado")
+                    .help(Loc.t("Also show recent past events", "Mostrar también eventos recientes del pasado"))
                 if vm.busy {
                     ProgressView().controlSize(.small)
                     if let st = vm.status { Text(st).font(.caption).foregroundStyle(.secondary) }
                 } else {
                     Button { vm.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                        .controlSize(.small).help("Buscar eventos nuevos y actualizar")
+                        .controlSize(.small).help(Loc.t("Find new events and refresh", "Buscar eventos nuevos y actualizar"))
                 }
             }
             .padding(.horizontal).padding(.top)
@@ -227,14 +276,15 @@ private struct EventRowView: View {
             if let dup = row.duplicatesText {
                 Label(dup, systemImage: "square.on.square")
                     .font(.caption2).foregroundStyle(.orange)
-                    .help("El mismo evento llegó por varios chats; se muestra una sola vez")
+                    .help(Loc.t("The same event arrived from several chats; shown once",
+                                "El mismo evento llegó por varios chats; se muestra una sola vez"))
             }
 
             HStack(spacing: 10) {
                 Spacer()
                 Button { onDismiss() } label: { Image(systemName: "trash") }
                     .buttonStyle(.borderless).controlSize(.small)
-                    .help("Descartar: no volver a mostrarlo")
+                    .help(Loc.t("Dismiss: don't show again", "Descartar: no volver a mostrarlo"))
                 CalendarStatus(added: row.addedToCalendar, onAdd: onCalendar, onEdit: onEdit)
             }
         }
@@ -251,14 +301,14 @@ private struct CalendarStatus: View {
 
     var body: some View {
         if added {
-            Label("En calendario", systemImage: "checkmark.seal.fill")
+            Label(Loc.t("In calendar", "En calendario"), systemImage: "checkmark.seal.fill")
                 .font(.caption).foregroundStyle(.green)
         } else {
             HStack(spacing: 6) {
-                Button(action: onAdd) { Label("Agendar", systemImage: "calendar.badge.plus") }
+                Button(action: onAdd) { Label(Loc.t("Add", "Agendar"), systemImage: "calendar.badge.plus") }
                     .controlSize(.small)
                 Button(action: onEdit) { Image(systemName: "square.and.pencil") }
-                    .controlSize(.small).help("Editar y agendar")
+                    .controlSize(.small).help(Loc.t("Edit and add", "Editar y agendar"))
             }
         }
     }
@@ -281,13 +331,13 @@ struct FlyerDetailView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.scheduleTitle).font(.title3.bold())
                             if row.scheduleTitle != row.title {
-                                Text("LLM infirió: \(row.title)")
+                                Text(Loc.t("LLM inferred: \(row.title)", "LLM infirió: \(row.title)"))
                                     .font(.caption2).foregroundStyle(.tertiary)
                             }
                         }
                         Spacer()
                         Button { onDismiss() } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless).help("Descartar: no volver a mostrarlo")
+                            .buttonStyle(.borderless).help(Loc.t("Dismiss: don't show again", "Descartar: no volver a mostrarlo"))
                         CalendarStatus(added: row.addedToCalendar, onAdd: onCalendar, onEdit: onEdit)
                     }
                     detailLine("clock", row.whenText)
@@ -295,14 +345,14 @@ struct FlyerDetailView: View {
                     detailLine(row.isFromImage ? "photo.on.rectangle" : "text.bubble", row.originText)
                     if !row.evidence.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(row.isFromImage ? "Texto del flyer (OCR)" : "Mensaje")
+                            Text(row.isFromImage ? Loc.t("Flyer text (OCR)", "Texto del flyer (OCR)") : Loc.t("Message", "Mensaje"))
                                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             Text(row.evidence).font(.callout).textSelection(.enabled)
                         }
                     }
 
                     Divider()
-                    Text("Contexto de la conversación")
+                    Text(Loc.t("Conversation context", "Contexto de la conversación"))
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     ContextThreadView(sourcePK: row.sourcePK,
                                       anchor: "\(row.scheduleTitle): \(row.evidence)")
@@ -314,8 +364,8 @@ struct FlyerDetailView: View {
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "hand.tap").font(.largeTitle).foregroundStyle(.secondary)
-                Text("Tocá un evento").foregroundStyle(.secondary)
-                Text("Acá se ve el flyer y el detalle completo")
+                Text(Loc.t("Tap an event", "Tocá un evento")).foregroundStyle(.secondary)
+                Text(Loc.t("The flyer and full detail show here", "Acá se ve el flyer y el detalle completo"))
                     .font(.caption).foregroundStyle(.tertiary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -348,7 +398,7 @@ private struct FlyerImageView: View {
         } else if isFromImage {
             VStack(spacing: 6) {
                 Image(systemName: "photo").font(.largeTitle).foregroundStyle(.secondary)
-                Text("Flyer no disponible en esta copia de prueba")
+                Text(Loc.t("Flyer not available in this test copy", "Flyer no disponible en esta copia de prueba"))
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 180)
@@ -368,10 +418,11 @@ private struct ContextThreadView: View {
         VStack(alignment: .leading, spacing: 8) {
             summarySection
             if let e = vm.error {
-                Text("No se pudo leer el contexto (¿Full Disk Access?): \(e)")
+                Text(Loc.t("Couldn't read the context (Full Disk Access?): \(e)",
+                           "No se pudo leer el contexto (¿Full Disk Access?): \(e)"))
                     .font(.caption).foregroundStyle(.secondary)
             } else if vm.messages.isEmpty {
-                Text("Sin contexto disponible").font(.caption).foregroundStyle(.tertiary)
+                Text(Loc.t("No context available", "Sin contexto disponible")).font(.caption).foregroundStyle(.tertiary)
             } else {
                 ForEach(vm.messages) { ContextBubble(m: $0) }
             }
@@ -383,11 +434,11 @@ private struct ContextThreadView: View {
         if vm.summarizing {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
-                Text("Resumiendo con IA…").font(.caption).foregroundStyle(.secondary)
+                Text(Loc.t("Summarizing with AI…", "Resumiendo con IA…")).font(.caption).foregroundStyle(.secondary)
             }
         } else if let s = vm.summary {
             VStack(alignment: .leading, spacing: 4) {
-                Label("Resumen IA", systemImage: "sparkles")
+                Label(Loc.t("AI summary", "Resumen IA"), systemImage: "sparkles")
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Text(s).font(.callout).textSelection(.enabled)
             }
@@ -395,12 +446,12 @@ private struct ContextThreadView: View {
             .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
         } else {
             Button { vm.summarize(anchor: anchor) } label: {
-                Label("Resumir con IA", systemImage: "sparkles")
+                Label(Loc.t("Summarize with AI", "Resumir con IA"), systemImage: "sparkles")
             }
             .controlSize(.small).disabled(vm.messages.isEmpty)
         }
         if let e = vm.summaryError {
-            Text("Resumen: \(e)").font(.caption).foregroundStyle(.secondary)
+            Text(Loc.t("Summary: \(e)", "Resumen: \(e)")).font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -423,7 +474,7 @@ private struct ContextBubble: View {
                     }
                     Text(m.timeDisplay).font(.caption2).foregroundStyle(.tertiary)
                     if m.isAnchor {
-                        Text("evento").font(.caption2.bold())
+                        Text(Loc.t("event", "evento")).font(.caption2.bold())
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.accentColor, in: Capsule()).foregroundStyle(.white)
                     }
@@ -464,28 +515,28 @@ struct EventEditView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Editar y agendar").font(.headline).padding()
+            Text(Loc.t("Edit and add", "Editar y agendar")).font(.headline).padding()
             Form {
-                TextField("Título", text: $title)
+                TextField(Loc.t("Title", "Título"), text: $title)
                 if row.scheduleTitle != row.title {
-                    Text("Título inferido por el LLM: \(row.title)")
+                    Text(Loc.t("Title inferred by the LLM: \(row.title)", "Título inferido por el LLM: \(row.title)"))
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
-                DatePicker("Inicio", selection: $start)
-                Toggle("Definir hora de fin", isOn: $hasEnd)
-                if hasEnd { DatePicker("Fin", selection: $end) }
-                TextField("Lugar", text: $location)
+                DatePicker(Loc.t("Start", "Inicio"), selection: $start)
+                Toggle(Loc.t("Set end time", "Definir hora de fin"), isOn: $hasEnd)
+                if hasEnd { DatePicker(Loc.t("End", "Fin"), selection: $end) }
+                TextField(Loc.t("Location", "Lugar"), text: $location)
                 if !row.evidence.isEmpty {
-                    Section("Mensaje original") {
+                    Section(Loc.t("Original message", "Mensaje original")) {
                         Text(row.evidence).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
             .formStyle(.grouped)
             HStack {
-                Button("Cancelar") { dismiss() }
+                Button(Loc.t("Cancel", "Cancelar")) { dismiss() }
                 Spacer()
-                Button("Agregar al calendario") {
+                Button(Loc.t("Add to calendar", "Agregar al calendario")) {
                     onConfirm(title, start, hasEnd ? end : nil,
                               location.isEmpty ? nil : location)
                 }
@@ -515,8 +566,9 @@ private struct EmptyEventsView: View {
         VStack(spacing: 8) {
             Image(systemName: "calendar.badge.exclamationmark")
                 .font(.largeTitle).foregroundStyle(.secondary)
-            Text("No hay eventos próximos").font(.headline)
-            Text("Activá 'Pasados' para ver el historial, o corré ws2book extract.")
+            Text(Loc.t("No upcoming events", "No hay eventos próximos")).font(.headline)
+            Text(Loc.t("Turn on 'Past' to see history, or run ws2book extract.",
+                       "Activá 'Pasados' para ver el historial, o corré ws2book extract."))
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding()

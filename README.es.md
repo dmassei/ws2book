@@ -13,7 +13,7 @@ WhatsApp.
 
 ![La app de escritorio de ws2book](docs/screenshot.png)
 
-*La app nativa de macOS (datos de ejemplo).*
+*La app nativa de macOS (datos de ejemplo). La interfaz es bilingüe — inglés o español, según el idioma de tu Mac.*
 
 > **Proyecto no oficial / independiente.** ws2book no está afiliado, avalado ni conectado
 > con WhatsApp ni Meta. "WhatsApp" es una marca de su respectivo dueño; acá "ws" se usa solo

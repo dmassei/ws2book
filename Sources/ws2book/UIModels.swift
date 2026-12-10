@@ -1,5 +1,7 @@
 import Foundation
 import SwiftUI
+import AppKit
+import EventKit
 
 // Helpers para leer los diccionarios que devuelve Store (Int64/Double/String/NSNull).
 private func s(_ v: Any?) -> String? { v as? String }
@@ -47,6 +49,35 @@ final class ChatsVM: ObservableObject {
         guard let idx = rows.firstIndex(where: { $0.id == id }) else { return }
         rows[idx].selected = on
         save()
+    }
+}
+
+/// Chequea permisos de macOS y ofrece abrir Ajustes. Para que un usuario no técnico
+/// entienda por qué no ve nada en vez de toparse con una ventana vacía.
+@MainActor
+final class PermissionsVM: ObservableObject {
+    @Published var needsDiskAccess = false
+    @Published var calendarDenied = false
+
+    func check() {
+        // En desarrollo (base de prueba vía WS2BOOK_SOURCE) no exigimos Full Disk Access.
+        let devSource = ProcessInfo.processInfo.environment["WS2BOOK_SOURCE"] != nil
+        Task.detached {
+            let ok = devSource ? true : SourceDB.isAccessible()
+            await MainActor.run { self.needsDiskAccess = !ok }
+        }
+        let st = EKEventStore.authorizationStatus(for: .event)
+        calendarDenied = (st == .denied || st == .restricted)
+    }
+
+    func openDiskAccessSettings() {
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+    }
+    func openCalendarSettings() {
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+    }
+    private func open(_ s: String) {
+        if let u = URL(string: s) { NSWorkspace.shared.open(u) }
     }
 }
 
@@ -126,21 +157,24 @@ struct EventRow: Identifiable {
     /// Texto "también en …" cuando este evento llegó por varios chats.
     var duplicatesText: String? {
         guard duplicateCount > 0 else { return nil }
-        if alsoInChats.isEmpty { return "También en otros \(duplicateCount) mensajes" }
+        if alsoInChats.isEmpty {
+            return Loc.t("Also in \(duplicateCount) more messages",
+                         "También en otros \(duplicateCount) mensajes")
+        }
         let shown = alsoInChats.prefix(2).joined(separator: ", ")
         let extra = alsoInChats.count > 2 ? " +\(alsoInChats.count - 2)" : ""
-        return "También en: \(shown)\(extra)"
+        return Loc.t("Also in: \(shown)\(extra)", "También en: \(shown)\(extra)")
     }
 
     private static func fmt(_ iso: String?, _ pattern: String) -> String? {
         guard let iso else { return nil }
         let p = ISO8601DateFormatter(); p.formatOptions = [.withInternetDateTime]
         guard let date = p.date(from: iso) else { return iso }
-        let f = DateFormatter(); f.locale = Locale(identifier: "es_AR"); f.dateFormat = pattern
+        let f = DateFormatter(); f.locale = Loc.displayLocale; f.dateFormat = pattern
         return f.string(from: date)
     }
 
-    var startDisplay: String { EventRow.fmt(startISO, "EEE d MMM yyyy · HH:mm") ?? "sin fecha" }
+    var startDisplay: String { EventRow.fmt(startISO, "EEE d MMM yyyy · HH:mm") ?? Loc.t("no date", "sin fecha") }
     var endDisplay: String? { EventRow.fmt(endISO, "HH:mm") }
     var msgDateDisplay: String? { EventRow.fmt(msgDateISO, "d MMM yyyy") }
     var isFromImage: Bool { (mediaPath?.isEmpty == false) || ((ocrText?.isEmpty == false) && (msgText?.isEmpty != false)) }
@@ -196,7 +230,7 @@ final class EventsVM: ObservableObject {
             var all = try store.listEvents(since: sinceISO, limit: 500).map { r in
                 EventRow(
                     id: i(r["id"]),
-                    title: s(r["title"]) ?? "(sin título)",
+                    title: s(r["title"]) ?? Loc.t("(untitled)", "(sin título)"),
                     startISO: s(r["starts_at"]),
                     endISO: s(r["ends_at"]),
                     location: s(r["location"]),
@@ -281,7 +315,7 @@ final class EventsVM: ObservableObject {
     /// eventos. Así un evento próximo no queda atrás de un backlog de otros chats.
     func refresh() {
         guard !busy else { return }
-        busy = true; status = "Escaneando mensajes…"; error = nil; notice = nil
+        busy = true; status = Loc.t("Scanning messages…", "Escaneando mensajes…"); error = nil; notice = nil
         Task.detached {
             do {
                 let svc = try Service()
@@ -294,7 +328,8 @@ final class EventsVM: ObservableObject {
                 while remaining > 0 {
                     let done = totalEvents  // para no recalcular
                     await MainActor.run {
-                        self.status = "Analizando con IA… (\(done) eventos · quedan \(remaining))"
+                        self.status = Loc.t("Analyzing with AI… (\(done) events · \(remaining) left)",
+                                            "Analizando con IA… (\(done) eventos · quedan \(remaining))")
                     }
                     let e = try svc.extractPending(limit: batch)
                     if e.processed == 0 { break }   // nada más que procesar
@@ -309,7 +344,8 @@ final class EventsVM: ObservableObject {
                 await MainActor.run {
                     self.busy = false; self.status = nil
                     self.load()
-                    self.notice = "\(saved) candidatos nuevos · \(evFound) eventos"
+                    self.notice = Loc.t("\(saved) new candidates · \(evFound) events",
+                                        "\(saved) candidatos nuevos · \(evFound) eventos")
                 }
             } catch {
                 await MainActor.run { self.busy = false; self.status = nil; self.load(); self.error = "\(error)" }
@@ -336,9 +372,11 @@ final class EventsVM: ObservableObject {
                 } else if let idx = rows.firstIndex(where: { $0.id == row.id }) {
                     rows[idx].addedToCalendar = true
                 }
-                notice = existed ? "Ya estaba en el Calendario: \(row.scheduleTitle)"
-                                 : "Agregado al Calendario: \(row.scheduleTitle)"
-            } catch { self.error = "Calendario: \(error)" }
+                notice = existed ? Loc.t("Already in Calendar: \(row.scheduleTitle)",
+                                         "Ya estaba en el Calendario: \(row.scheduleTitle)")
+                                 : Loc.t("Added to Calendar: \(row.scheduleTitle)",
+                                         "Agregado al Calendario: \(row.scheduleTitle)")
+            } catch { self.error = Loc.t("Calendar: \(error)", "Calendario: \(error)") }
         }
     }
 
@@ -356,9 +394,11 @@ final class EventsVM: ObservableObject {
                 } else if let idx = rows.firstIndex(where: { $0.id == id }) {
                     rows[idx].addedToCalendar = true
                 }
-                notice = existed ? "Ya estaba en el Calendario: \(title)"
-                                 : "Agregado al Calendario: \(title)"
-            } catch { self.error = "Calendario: \(error)" }
+                notice = existed ? Loc.t("Already in Calendar: \(title)",
+                                         "Ya estaba en el Calendario: \(title)")
+                                 : Loc.t("Added to Calendar: \(title)",
+                                         "Agregado al Calendario: \(title)")
+            } catch { self.error = Loc.t("Calendar: \(error)", "Calendario: \(error)") }
         }
     }
 }

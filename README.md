@@ -11,9 +11,9 @@ Nothing ever leaves your Mac: messages are analyzed by a local model (Ollama) an
 the events you choose are written to your calendar. ws2book never sends, replies to, or
 modifies anything in WhatsApp.
 
-![The ws2book macOS app](docs/screenshot.png)
+![The ws2book macOS app](docs/screenshot-en.png)
 
-*The native macOS app (sample data).*
+*The native macOS app (sample data). The UI is bilingual — English or Spanish, following your Mac's language.*
 
 > **Unofficial / independent project.** ws2book is not affiliated with, endorsed by, or
 > connected to WhatsApp or Meta. "WhatsApp" is a trademark of its respective owner; here

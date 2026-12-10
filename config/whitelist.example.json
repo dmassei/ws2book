@@ -1,5 +1,5 @@
 {
-  "_comment": "Copiá este archivo a ./whitelist.json (o ~/.config/whatsappdm/whitelist.json) y editalo. Conseguí los PK/nombres con: whatsappdm chats",
+  "_comment": "Copiá este archivo a ./whitelist.json (o ~/.config/ws2book/whitelist.json) y editalo. Conseguí los PK/nombres con: ws2book chats",
   "includeAll": false,
   "chatPKs": [],
   "chatNames": [

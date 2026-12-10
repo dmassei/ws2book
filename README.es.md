@@ -11,6 +11,10 @@ Nada sale de tu Mac: los mensajes los analiza un modelo local (Ollama) y solo lo
 que elegís se escriben en el calendario. ws2book nunca envía, responde ni modifica nada en
 WhatsApp.
 
+![La app de escritorio de ws2book](docs/screenshot.png)
+
+*La app nativa de macOS (datos de ejemplo).*
+
 > **Proyecto no oficial / independiente.** ws2book no está afiliado, avalado ni conectado
 > con WhatsApp ni Meta. "WhatsApp" es una marca de su respectivo dueño; acá "ws" se usa solo
 > como abreviatura genérica. ws2book únicamente *lee* la base local que WhatsApp Desktop ya
